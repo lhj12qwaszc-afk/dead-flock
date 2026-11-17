@@ -8,7 +8,7 @@ namespace DeadFlock.UI
 {
     /// <summary>
     /// 메인 메뉴: 게임 시작 / 설정 / 크레딧 / 게임 종료.
-    /// 설정·크레딧 화면과 대기실 씬은 아직 없으므로 연결 지점만 둔다.
+    /// 크레딧 화면과 대기실 씬은 아직 없으므로 연결 지점만 둔다.
     /// </summary>
     public class MainMenuController : MonoBehaviour
     {
@@ -20,6 +20,9 @@ namespace DeadFlock.UI
 
         [Header("Audio")]
         [SerializeField] MainMenuAudio menuAudio;
+
+        [Header("Screens")]
+        [SerializeField] SettingsMenu settingsMenu;
 
         [Header("Scene")]
         [Tooltip("게임 시작 시 불러올 씬 이름 (대기실). Build Profiles에 등록돼 있어야 한다.")]
@@ -69,7 +72,8 @@ namespace DeadFlock.UI
         {
             if (leaving) return;
             Play(menuAudio ? menuAudio.settings : default);
-            Debug.Log("[MainMenu] 설정 화면 — 아직 미구현");
+            if (settingsMenu) settingsMenu.Open(settingsButton.gameObject);
+            else Debug.LogWarning("[MainMenu] 설정 화면이 연결되지 않았습니다.");
         }
 
         void OnCredits()

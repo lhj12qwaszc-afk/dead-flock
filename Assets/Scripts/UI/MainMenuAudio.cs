@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using DeadFlock.Settings;
 using UnityEngine.Audio;
 
 namespace DeadFlock.UI
@@ -33,6 +34,7 @@ namespace DeadFlock.UI
         public Sfx settings = new Sfx { volume = 1f };
         public Sfx credits = new Sfx { volume = 0.7f };
         public Sfx quit = new Sfx { volume = 0.9f };
+        public Sfx click = new Sfx { volume = 0.8f };
 
         AudioSource bgmSource;
         AudioSource sfxSource;
@@ -56,6 +58,9 @@ namespace DeadFlock.UI
 
         void Start()
         {
+            // 저장된 볼륨 설정을 믹서에 적용 (믹서 값은 Awake에서는 반영되지 않아 Start에서 한다).
+            if (sfxGroup != null) GameSettings.ApplyAllVolumes(sfxGroup.audioMixer);
+
             if (bgm == null) return;
             bgmSource.Play();
             FadeBgm(bgmVolume, bgmFadeIn);
