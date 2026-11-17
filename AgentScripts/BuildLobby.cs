@@ -323,9 +323,9 @@ public static class BuildLobby
         var camGo = new GameObject("Main Camera");
         camGo.tag = "MainCamera";
         camGo.transform.position = new Vector3(3.5f, 2.55f, -3.5f);
-        camGo.transform.LookAt(new Vector3(0, 0.55f, 0));
+        camGo.transform.LookAt(new Vector3(0, 1.0f, 0));
         var cam = camGo.AddComponent<Camera>();
-        cam.fieldOfView = 46f; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Color.black;
+        cam.fieldOfView = 50f; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Color.black;
         cam.nearClipPlane = 0.1f; cam.farClipPlane = 40f;
         camGo.AddComponent<AudioListener>();
         var camData = camGo.AddComponent<UniversalAdditionalCameraData>();
