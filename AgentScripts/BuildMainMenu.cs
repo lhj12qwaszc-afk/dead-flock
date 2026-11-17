@@ -79,7 +79,7 @@ public static class BuildMainMenu
         list.anchorMin = list.anchorMax = new Vector2(0.5f, 0f);
         list.pivot = new Vector2(0.5f, 0f);
         list.anchoredPosition = new Vector2(0, 16);
-        list.sizeDelta = new Vector2(560, 4 * 114 - 3 * 6);
+        list.sizeDelta = new Vector2(560, 4 * 116 - 3 * 6);
         var vlg = list.gameObject.AddComponent<VerticalLayoutGroup>();
         vlg.spacing = -6;
         vlg.childAlignment = TextAnchor.MiddleCenter;
@@ -90,7 +90,7 @@ public static class BuildMainMenu
         {
             var rt = Rect(name, list);
             var le = rt.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = 560; le.preferredHeight = 114;
+            le.preferredWidth = 560; le.preferredHeight = 116;
             var img = rt.gameObject.AddComponent<Image>();
             img.sprite = S($"Buttons/Btn_{key}_Normal.png");
             img.preserveAspect = true;

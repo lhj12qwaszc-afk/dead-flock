@@ -3,10 +3,10 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Fits the cropped card-style buttons (1988x405, ~4.9:1) into the main menu list.
+// Fits the cropped card-style buttons (2017x418, ~4.8:1) into the main menu list.
 public static class FitMenuButtons
 {
-    const float W = 560f, H = 114f, Spacing = -6f;
+    const float W = 560f, H = 116f, Spacing = -6f;
 
     public static string Main()
     {
