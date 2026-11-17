@@ -67,8 +67,8 @@ public static class BuildMainMenu
         var logo = Rect("Logo", canvasGo.transform);
         logo.anchorMin = logo.anchorMax = new Vector2(0.5f, 1f);
         logo.pivot = new Vector2(0.5f, 1f);
-        logo.anchoredPosition = new Vector2(0, -30);
-        logo.sizeDelta = new Vector2(780, 260);
+        logo.anchoredPosition = new Vector2(0, -15);
+        logo.sizeDelta = new Vector2(1050, 350);
         var logoImg = logo.gameObject.AddComponent<Image>();
         logoImg.sprite = S("Logo/DeadFlock_Title_Logo.png");
         logoImg.preserveAspect = true;
@@ -79,9 +79,9 @@ public static class BuildMainMenu
         list.anchorMin = list.anchorMax = new Vector2(0.5f, 0f);
         list.pivot = new Vector2(0.5f, 0f);
         list.anchoredPosition = new Vector2(0, 16);
-        list.sizeDelta = new Vector2(460, 4 * 115 - 3 * 30);
+        list.sizeDelta = new Vector2(560, 4 * 114 - 3 * 6);
         var vlg = list.gameObject.AddComponent<VerticalLayoutGroup>();
-        vlg.spacing = -30;
+        vlg.spacing = -6;
         vlg.childAlignment = TextAnchor.MiddleCenter;
         vlg.childControlWidth = vlg.childControlHeight = true;
         vlg.childForceExpandWidth = vlg.childForceExpandHeight = false;
@@ -90,7 +90,7 @@ public static class BuildMainMenu
         {
             var rt = Rect(name, list);
             var le = rt.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = 460; le.preferredHeight = 115;
+            le.preferredWidth = 560; le.preferredHeight = 114;
             var img = rt.gameObject.AddComponent<Image>();
             img.sprite = S($"Buttons/Btn_{key}_Normal.png");
             img.preserveAspect = true;
