@@ -1,0 +1,359 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Unity.Services.Authentication;
+using Unity.Services.Core;
+using Unity.Services.Multiplayer;
+using UnityEngine;
+
+namespace DeadFlock.Net
+{
+    /// <summary>
+    /// 온라인 방: 방 만들기 / 코드로 참가 / 방 목록 / 준비 / 방장 권한(시작·인원·내보내기·비밀번호).
+    /// 씬이 바뀌어도 살아 있는 하나뿐인 객체. 화면 쪽은 이 클래스의 이벤트만 듣는다.
+    ///
+    /// 저장하는 값
+    ///  - 플레이어: "num"(수감 번호 A-001~999, 대기실 입장 때 배정), "ready"("1"/"0")
+    ///  - 방: "state"("wait" / "start")
+    /// </summary>
+    public class RoomService : MonoBehaviour
+    {
+        public const int MinPlayers = 2, MaxPlayersLimit = 4, PinLength = 4;
+
+        // 방 비밀번호는 숫자 4자리. 서버는 8자 이상을 요구해서, 보낼 때만 고정 글자를 앞에 붙인다.
+        static string ServerPin(string pin) => string.IsNullOrEmpty(pin) ? null : "dfroom-" + pin;
+        public static bool IsValidPin(string pin) => pin != null && pin.Length == PinLength && System.Text.RegularExpressions.Regex.IsMatch(pin, "^[0-9]+$");
+        const string SessionType = "deadflock-room";
+        const string KeyNumber = "num", KeyReady = "ready", KeyState = "state", KeyPin = "pin", KeyLock = "lock";
+
+        static RoomService instance;
+        public static RoomService Instance
+        {
+            get
+            {
+                if (instance == null)
+                {
+                    instance = new GameObject("RoomService").AddComponent<RoomService>();
+                    DontDestroyOnLoad(instance.gameObject);
+                }
+                return instance;
+            }
+        }
+
+        public ISession Current { get; private set; }
+        public bool InRoom => Current != null;
+        public bool IsHost => Current != null && Current.IsHost;
+        public string MyId => Current?.CurrentPlayer?.Id;
+
+        /// <summary>방 안의 상태(사람·준비·속성)가 바뀔 때마다.</summary>
+        public event Action RoomChanged;
+        /// <summary>방장이 시작을 눌렀을 때 (모든 참가자에게 한 번).</summary>
+        public event Action GameStarting;
+        /// <summary>방에서 나가게 됐을 때 (내보내짐 / 방 사라짐). 이유 문구 포함.</summary>
+        public event Action<string> Kicked;
+
+        bool startRaised;
+        Task initTask;
+
+        // ---------- 준비 ----------
+
+        public Task EnsureSignedIn()
+        {
+            if (initTask == null || initTask.IsFaulted) initTask = InitInternal();
+            return initTask;
+        }
+
+        static async Task InitInternal()
+        {
+            await InitServicesAsync();
+            // 로그인 화면을 거치지 않고 대기실을 바로 켠 시험용일 때만 임시 계정으로 접속.
+            if (!AuthenticationService.Instance.IsSignedIn)
+                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+        }
+
+        /// <summary>온라인 서비스 시작 (로그인은 하지 않음). 로그인 화면도 이걸 쓴다.</summary>
+        public static async Task InitServicesAsync()
+        {
+            if (UnityServices.State != ServicesInitializationState.Initialized)
+            {
+                var opts = new InitializationOptions();
+#if UNITY_EDITOR
+                // 같은 컴퓨터에서 여러 창으로 시험할 때 창마다 다른 플레이어가 되도록.
+                opts.SetProfile(ProfileForThisEditor());
+#endif
+                await UnityServices.InitializeAsync(opts);
+            }
+        }
+
+#if UNITY_EDITOR
+        static string ProfileForThisEditor()
+        {
+            // Multiplayer Play Mode의 가상 플레이어 창은 실행 인자에 고유 태그가 붙는다.
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i].Contains("vpId")) return "p" + Mathf.Abs(args[i + 1].GetHashCode() % 100000);
+            return "main";
+        }
+#endif
+
+        // ---------- 방 만들기 / 참가 / 목록 ----------
+
+        public async Task CreateRoom(string roomName, int maxPlayers, string password)
+        {
+            await EnsureSignedIn();
+            await LeaveRoom();
+            var opts = new SessionOptions
+            {
+                Type = SessionType,
+                Name = await NextRoomName(),
+                MaxPlayers = Mathf.Clamp(maxPlayers, MinPlayers, MaxPlayersLimit),
+                IsPrivate = false,
+                Password = ServerPin(password),
+                SessionProperties = new Dictionary<string, SessionProperty>
+                {
+                    [KeyState] = new SessionProperty("wait"),
+                    // 방장만 볼 수 있게 숫자 비밀번호를 따로 보관 (서버 비밀번호는 다시 읽을 수 없음)
+                    [KeyPin] = new SessionProperty(password ?? "", VisibilityPropertyOptions.Private),
+                },
+                PlayerProperties = MyStartProperties(),
+            };
+            Attach(await MultiplayerService.Instance.CreateSessionAsync(opts));
+        }
+
+        /// <summary>방 이름은 만든 순서대로 "대기실 01", "대기실 02"… (지금 열린 방 중 가장 큰 번호 + 1, 99 다음은 01).</summary>
+        public async Task<string> NextRoomName()
+        {
+            int max = 0;
+            try
+            {
+                var res = await MultiplayerService.Instance.QuerySessionsAsync(new QuerySessionsOptions { Count = 100 });
+                foreach (var s in res.Sessions)
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(s.Name ?? "", @"(\d+)");
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out var n)) max = Mathf.Max(max, n);
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[Room] 방 번호 조회 실패: " + e.Message); }
+            int next = max % 99 + 1;
+            return $"대기실 {next:00}";
+        }
+
+        /// <summary>방 이름에서 번호만 ("대기실 07" → "07").</summary>
+        public string RoomNumber
+        {
+            get
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(Current?.Name ?? "", @"(\d+)");
+                return m.Success ? m.Groups[1].Value : "";
+            }
+        }
+
+        public async Task JoinByCode(string code, string password = null)
+        {
+            await EnsureSignedIn();
+            await LeaveRoom();
+            var opts = new JoinSessionOptions { Type = SessionType, Password = ServerPin(password), PlayerProperties = MyStartProperties() };
+            Attach(await MultiplayerService.Instance.JoinSessionByCodeAsync(code.Trim().ToUpperInvariant(), opts));
+        }
+
+        public async Task JoinById(string id, string password = null)
+        {
+            await EnsureSignedIn();
+            await LeaveRoom();
+            var opts = new JoinSessionOptions { Type = SessionType, Password = ServerPin(password), PlayerProperties = MyStartProperties() };
+            Attach(await MultiplayerService.Instance.JoinSessionByIdAsync(id, opts));
+        }
+
+        public async Task<IList<ISessionInfo>> ListRooms()
+        {
+            await EnsureSignedIn();
+            var q = new QuerySessionsOptions
+            {
+                Count = 50,
+                FilterOptions = new List<FilterOption>
+                {
+                    new FilterOption(FilterField.AvailableSlots, "0", FilterOperation.Greater),
+                    new FilterOption(FilterField.IsLocked, "false", FilterOperation.Equal),
+                },
+                SortOptions = new List<SortOption> { new SortOption(SortOrder.Descending, SortField.CreationTime) },
+            };
+            var res = await MultiplayerService.Instance.QuerySessionsAsync(q);
+            return res.Sessions;
+        }
+
+        public async Task LeaveRoom()
+        {
+            if (Current == null) return;
+            var s = Current;
+            Detach();
+            try { await s.LeaveAsync(); } catch (Exception e) { Debug.LogWarning("[Room] 나가기 오류: " + e.Message); }
+        }
+
+        // ---------- 대기실 안 ----------
+
+        public async Task SetReady(bool ready)
+        {
+            if (Current == null) return;
+            Current.CurrentPlayer.SetProperty(KeyReady, new PlayerProperty(ready ? "1" : "0"));
+            await Current.SaveCurrentPlayerDataAsync();
+        }
+
+        public async Task Kick(string playerId)
+        {
+            if (!IsHost || playerId == MyId) return;
+            await Current.AsHost().RemovePlayerAsync(playerId);
+        }
+
+        public async Task SetMaxPlayers(int max)
+        {
+            if (!IsHost) return;
+            var h = Current.AsHost();
+            max = Mathf.Clamp(max, Mathf.Max(MinPlayers, h.PlayerCount), MaxPlayersLimit);
+            // 정원은 만든 뒤 바꿀 수 없어서, 정원보다 적게 받고 싶으면 남는 자리를 잠근다.
+            h.SetProperty("cap", new SessionProperty(max.ToString()));
+            h.IsLocked = ManualLocked || h.PlayerCount >= max;
+            await h.SavePropertiesAsync();
+        }
+
+        public async Task SetPassword(string password)
+        {
+            if (!IsHost) return;
+            var h = Current.AsHost();
+            h.Password = ServerPin(password);
+            h.SetProperty(KeyPin, new SessionProperty(password ?? "", VisibilityPropertyOptions.Private));
+            await h.SavePropertiesAsync();
+        }
+
+        /// <summary>방장이 직접 잠갔는지 (자리가 남아도 아무도 못 들어옴).</summary>
+        public bool ManualLocked => Current != null && Current.Properties.TryGetValue(KeyLock, out var l) && l.Value == "1";
+
+        public async Task SetManualLock(bool locked)
+        {
+            if (!IsHost) return;
+            var h = Current.AsHost();
+            h.SetProperty(KeyLock, new SessionProperty(locked ? "1" : "0"));
+            h.IsLocked = locked || h.PlayerCount >= Capacity;
+            await h.SavePropertiesAsync();
+        }
+
+        public async Task StartGame()
+        {
+            if (!IsHost) return;
+            var h = Current.AsHost();
+            h.IsLocked = true; // 시작 후에는 아무도 못 들어옴
+            h.SetProperty(KeyState, new SessionProperty("start"));
+            await h.SavePropertiesAsync();
+        }
+
+        // ---------- 읽기 도우미 ----------
+
+        /// <summary>방장에게만 보이는 방 비밀번호 (없으면 null).</summary>
+        public string HostPin => IsHost && Current.Properties.TryGetValue(KeyPin, out var p) && !string.IsNullOrEmpty(p.Value) ? p.Value : null;
+
+        public int Capacity
+        {
+            get
+            {
+                if (Current == null) return 0;
+                if (Current.Properties.TryGetValue("cap", out var c) && int.TryParse(c.Value, out var n)) return n;
+                return Current.MaxPlayers;
+            }
+        }
+
+        public IReadOnlyList<IReadOnlyPlayer> Players => Current?.Players ?? (IReadOnlyList<IReadOnlyPlayer>)Array.Empty<IReadOnlyPlayer>();
+        public static string NumberOf(IReadOnlyPlayer p) => p.Properties.TryGetValue(KeyNumber, out var v) ? v.Value : "A-???";
+        public static bool IsReady(IReadOnlyPlayer p) => p.Properties.TryGetValue(KeyReady, out var v) && v.Value == "1";
+        public bool IsHostPlayer(IReadOnlyPlayer p) => Current != null && p.Id == Current.Host;
+        public bool AllReady => Current != null && Current.Players.All(IsReady);
+
+        // ---------- 내부 ----------
+
+        Dictionary<string, PlayerProperty> MyStartProperties() => new Dictionary<string, PlayerProperty>
+        {
+            [KeyNumber] = new PlayerProperty(RandomNumber(), VisibilityPropertyOptions.Member),
+            [KeyReady] = new PlayerProperty("0", VisibilityPropertyOptions.Member),
+        };
+
+        static string RandomNumber() => "A-" + UnityEngine.Random.Range(1, 1000).ToString("000");
+
+        void Attach(ISession s)
+        {
+            Current = s;
+            startRaised = false;
+            s.Changed += OnChanged;
+            s.RemovedFromSession += OnRemoved;
+            s.Deleted += OnDeleted;
+            FixDuplicateNumber();
+            RoomChanged?.Invoke();
+        }
+
+        void Detach()
+        {
+            if (Current == null) return;
+            Current.Changed -= OnChanged;
+            Current.RemovedFromSession -= OnRemoved;
+            Current.Deleted -= OnDeleted;
+            Current = null;
+            RoomChanged?.Invoke();
+        }
+
+        // 같은 방 안에 같은 번호가 있으면 늦게 들어온 쪽이 다시 뽑는다 (기획 41번: 중복 금지).
+        async void FixDuplicateNumber()
+        {
+            if (Current == null) return;
+            var mine = NumberOf(Current.CurrentPlayer);
+            var taken = new HashSet<string>(Current.Players.Where(p => p.Id != MyId).Select(NumberOf));
+            if (!taken.Contains(mine)) return;
+            string n; do n = RandomNumber(); while (taken.Contains(n));
+            Current.CurrentPlayer.SetProperty(KeyNumber, new PlayerProperty(n, VisibilityPropertyOptions.Member));
+            try { await Current.SaveCurrentPlayerDataAsync(); } catch (Exception e) { Debug.LogWarning(e.Message); }
+        }
+
+        void OnChanged()
+        {
+            if (Current == null) return;
+            if (!startRaised && Current.Properties.TryGetValue(KeyState, out var st) && st.Value == "start")
+            {
+                startRaised = true;
+                GameStarting?.Invoke();
+            }
+            if (IsHost) KeepCapacityLock();
+            RoomChanged?.Invoke();
+        }
+
+        async void KeepCapacityLock()
+        {
+            var h = Current.AsHost();
+            if (Current.Properties.TryGetValue(KeyState, out var st) && st.Value == "start") return;
+            bool shouldLock = ManualLocked || h.PlayerCount >= Capacity;
+            if (h.IsLocked == shouldLock) return;
+            h.IsLocked = shouldLock;
+            try { await h.SavePropertiesAsync(); } catch (Exception e) { Debug.LogWarning(e.Message); }
+        }
+
+        void OnRemoved() { Detach(); Kicked?.Invoke("방장이 당신을 내보냈습니다"); }
+        void OnDeleted() { Detach(); Kicked?.Invoke("방이 사라졌습니다"); }
+
+        /// <summary>오류를 화면에 보여 줄 한국어 문장으로.</summary>
+        public static string Explain(Exception e)
+        {
+            if (e is SessionException se)
+            {
+                switch (se.Error)
+                {
+                    case SessionError.SessionNotFound: return "방을 찾을 수 없습니다";
+                    case SessionError.Forbidden: return "들어갈 수 없는 방입니다 (가득 찼거나, 잠겼거나, 비밀번호가 틀림)";
+                    case SessionError.NotAuthorized: return "접속 권한이 없습니다";
+                    case SessionError.RateLimitExceeded: return "요청이 너무 많습니다. 잠시 후 다시 시도하세요";
+                    case SessionError.InvalidCreateSessionOptions:
+                    case SessionError.InvalidParameter: return "입력값을 확인하세요 (비밀번호는 숫자 4자리)";
+                }
+            }
+            if (e is ServicesInitializationException || e is AuthenticationException || e.Message.Contains("project"))
+                return "온라인 서비스에 연결할 수 없습니다 (프로젝트 연결 확인)";
+            if (e is RequestFailedException) return "서버 요청이 실패했습니다";
+            return "오류: " + e.Message;
+        }
+    }
+}

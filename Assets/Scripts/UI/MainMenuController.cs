@@ -24,6 +24,8 @@ namespace DeadFlock.UI
         [Header("Screens")]
         [SerializeField] SettingsMenu settingsMenu;
         [SerializeField] GuideMenu guideMenu;
+        [Tooltip("있으면 '게임 시작'이 방 찾기 창을 연다. 없으면 바로 대기실로 간다.")]
+        [SerializeField] RoomBrowser roomBrowser;
 
         [Header("Scene")]
         [Tooltip("게임 시작 시 불러올 씬 이름 (대기실). Build Profiles에 등록돼 있어야 한다.")]
@@ -56,6 +58,7 @@ namespace DeadFlock.UI
         {
             if (leaving) return;
             Play(menuAudio ? menuAudio.start : default);
+            if (roomBrowser) { roomBrowser.Open(startButton.gameObject); return; }
             if (Application.CanStreamedLevelBeLoaded(lobbySceneName))
             {
                 leaving = true;
