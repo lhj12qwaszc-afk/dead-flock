@@ -7,15 +7,15 @@ using UnityEngine.UI;
 namespace DeadFlock.UI
 {
     /// <summary>
-    /// 메인 메뉴: 게임 시작 / 설정 / 크레딧 / 게임 종료.
-    /// 크레딧 화면과 대기실 씬은 아직 없으므로 연결 지점만 둔다.
+    /// 메인 메뉴: 게임 시작 / 설정 / 게임 방법 / 게임 종료.
+    /// 설정·게임 방법은 같은 씬 안의 창으로 열고, 게임 시작은 대기실 씬으로 넘어간다.
     /// </summary>
     public class MainMenuController : MonoBehaviour
     {
         [Header("Buttons")]
         [SerializeField] Button startButton;
         [SerializeField] Button settingsButton;
-        [SerializeField] Button creditsButton;
+        [SerializeField] Button guideButton;
         [SerializeField] Button quitButton;
 
         [Header("Audio")]
@@ -23,6 +23,7 @@ namespace DeadFlock.UI
 
         [Header("Screens")]
         [SerializeField] SettingsMenu settingsMenu;
+        [SerializeField] GuideMenu guideMenu;
 
         [Header("Scene")]
         [Tooltip("게임 시작 시 불러올 씬 이름 (대기실). Build Profiles에 등록돼 있어야 한다.")]
@@ -38,7 +39,7 @@ namespace DeadFlock.UI
         {
             startButton.onClick.AddListener(OnStart);
             settingsButton.onClick.AddListener(OnSettings);
-            creditsButton.onClick.AddListener(OnCredits);
+            if (guideButton) guideButton.onClick.AddListener(OnGuide);
             quitButton.onClick.AddListener(OnQuit);
         }
 
@@ -76,11 +77,12 @@ namespace DeadFlock.UI
             else Debug.LogWarning("[MainMenu] 설정 화면이 연결되지 않았습니다.");
         }
 
-        void OnCredits()
+        void OnGuide()
         {
             if (leaving) return;
             Play(menuAudio ? menuAudio.credits : default);
-            Debug.Log("[MainMenu] 크레딧 화면 — 아직 미구현");
+            if (guideMenu) guideMenu.Open(guideButton.gameObject);
+            else Debug.LogWarning("[MainMenu] 게임 방법 화면이 연결되지 않았습니다.");
         }
 
         void OnQuit()
@@ -100,8 +102,8 @@ namespace DeadFlock.UI
 
         void SetButtonsInteractable(bool on)
         {
-            startButton.interactable = settingsButton.interactable =
-                creditsButton.interactable = quitButton.interactable = on;
+            startButton.interactable = settingsButton.interactable = quitButton.interactable = on;
+            if (guideButton) guideButton.interactable = on;
         }
 
         static IEnumerator After(float seconds, System.Action action)
