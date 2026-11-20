@@ -33587,7 +33587,7 @@ MonoBehaviour:
   passwordApply: {fileID: 1807455331}
   lockButton: {fileID: 1686523994}
   mainMenuScene: MainMenu
-  gameRoomScene: GameRoom
+  gameRoomScene: Corridor
   playerCount: 1
   allowSoloStartInEditor: 1
 --- !u!114 &2144393105

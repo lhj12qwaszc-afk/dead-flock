@@ -25,7 +25,7 @@ namespace DeadFlock.Net
         static string ServerPin(string pin) => string.IsNullOrEmpty(pin) ? null : "dfroom-" + pin;
         public static bool IsValidPin(string pin) => pin != null && pin.Length == PinLength && System.Text.RegularExpressions.Regex.IsMatch(pin, "^[0-9]+$");
         const string SessionType = "deadflock-room";
-        const string KeyNumber = "num", KeyReady = "ready", KeyState = "state", KeyPin = "pin", KeyLock = "lock";
+        const string KeyNumber = "num", KeyReady = "ready", KeyState = "state", KeyPin = "pin", KeyLock = "lock", KeySeats = "seats";
 
         static RoomService instance;
         public static RoomService Instance
@@ -242,6 +242,9 @@ namespace DeadFlock.Net
             if (!IsHost) return;
             var h = Current.AsHost();
             h.IsLocked = true; // 시작 후에는 아무도 못 들어옴
+            // 기획 74번: 매 게임 랜덤 좌석. 플레이어 순서를 섞어 좌석 순서로 저장한다.
+            var ids = h.Players.Select(p => p.Id).OrderBy(_ => UnityEngine.Random.value).ToList();
+            h.SetProperty(KeySeats, new SessionProperty(string.Join(",", ids)));
             h.SetProperty(KeyState, new SessionProperty("start"));
             await h.SavePropertiesAsync();
         }
@@ -260,6 +263,9 @@ namespace DeadFlock.Net
                 return Current.MaxPlayers;
             }
         }
+
+        /// <summary>게임 방 좌석 순서 (플레이어 ID). 시작 전이면 빈 목록.</summary>
+        public List<string> SeatOrder => Current != null && Current.Properties.TryGetValue(KeySeats, out var s) && !string.IsNullOrEmpty(s.Value) ? s.Value.Split(',').ToList() : new List<string>();
 
         public IReadOnlyList<IReadOnlyPlayer> Players => Current?.Players ?? (IReadOnlyList<IReadOnlyPlayer>)Array.Empty<IReadOnlyPlayer>();
         public static string NumberOf(IReadOnlyPlayer p) => p.Properties.TryGetValue(KeyNumber, out var v) ? v.Value : "A-???";
