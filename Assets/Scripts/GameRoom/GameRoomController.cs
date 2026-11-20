@@ -40,6 +40,28 @@ namespace DeadFlock.GameRoom
         public int MySeat { get; private set; }
         public bool Seated { get; private set; }
 
+        /// <summary>좌석 순서대로의 플레이어 ID (온라인이면 실제 ID, 오프라인이면 me/bot1..)</summary>
+        public IReadOnlyList<string> Order => order;
+        public Transform SeatAt(int i) => seatsRoot.GetChild(i);
+        public string LabelOf(int i) => labels[i];
+        public GameObject BirdAt(int i) => birds[i];
+        public WristStraps StrapsAt(int i) => i < straps.Count ? straps[i] : null;
+        public bool IsBot(int i) => order[i].StartsWith("bot");
+        public AudioMixerGroup SfxGroup => sfxGroup;
+        /// <summary>연출(CCTV 화면 등) 중에는 마우스로 고개를 못 돌리게.</summary>
+        public bool LookLocked { get; set; }
+        public Camera PlayerCamera => playerCamera;
+
+        /// <summary>탈락 후 관전: 카메라를 옮기고 그 자리에서 둘러보기.</summary>
+        public void Spectate(Vector3 pos, Quaternion rot)
+        {
+            playerCamera.transform.SetPositionAndRotation(pos, rot);
+            baseRot = rot; yaw = pitch = 0f;
+        }
+
+        List<string> order = new List<string>();
+        readonly List<string> labels = new List<string>();
+        readonly List<GameObject> birds = new List<GameObject>();
         readonly List<WristStraps> straps = new List<WristStraps>();
         Quaternion baseRot;
         float yaw, pitch;
@@ -51,7 +73,7 @@ namespace DeadFlock.GameRoom
             sfx.outputAudioMixerGroup = sfxGroup; sfx.spatialBlend = 0f;
 
             var room = FindAnyObjectByType<RoomService>();
-            List<string> order = room != null && room.InRoom ? room.SeatOrder : new List<string>();
+            order = room != null && room.InRoom ? room.SeatOrder : new List<string>();
             if (order.Count >= 2)
             {
                 SeatCount = order.Count;
@@ -78,18 +100,24 @@ namespace DeadFlock.GameRoom
                 var chair = Instantiate(chairPrefab, seat);
                 chair.name = "InterrogationChair";
                 var s = chair.GetComponent<WristStraps>();
-                if (s) straps.Add(s);
+                straps.Add(s);
+                labels.Add(i == MySeat && !(room != null && room.InRoom) ? "나" : NumberFor(room, order[i], i));
 
-                if (i == MySeat) continue; // 내 몸은 1인칭이라 그리지 않음
+                // 지목할 때 클릭하는 영역
+                var hit = seat.gameObject.AddComponent<BoxCollider>();
+                hit.center = new Vector3(0, 0.85f, 0.05f); hit.size = new Vector3(0.75f, 1.7f, 0.75f);
+
+                if (i == MySeat) { birds.Add(null); continue; } // 내 몸은 1인칭이라 그리지 않음
                 var bird = Instantiate(birdPrefabs[i % birdPrefabs.Length], seat);
                 bird.name = "Player_" + (i + 1);
                 var num = bird.GetComponentInChildren<TextMesh>(true);
-                if (num) num.text = NumberFor(room, order[i], i);
+                if (num) num.text = labels[i];
+                birds.Add(bird);
             }
 
             var mine = seatsRoot.GetChild(MySeat);
             var eye = mine.position + Vector3.up * eyeHeight - mine.forward * 0.05f;
-            var look = Quaternion.LookRotation((new Vector3(0, 1.0f, 0) - eye).normalized);
+            var look = Quaternion.LookRotation((new Vector3(0, 0.85f, 0) - eye).normalized);
             baseRot = look;
             StartCoroutine(SitDown(mine, eye, look));
         }
@@ -134,7 +162,7 @@ namespace DeadFlock.GameRoom
 
         void Update()
         {
-            if (!Seated || Mouse.current == null) return;
+            if (!Seated || LookLocked || Mouse.current == null || !Mouse.current.rightButton.isPressed) return;
             var d = Mouse.current.delta.ReadValue() * lookSpeed;
             yaw = Mathf.Clamp(yaw + d.x, -lookYaw, lookYaw);
             pitch = Mathf.Clamp(pitch - d.y, -lookPitchUp, lookPitchDown);
@@ -142,7 +170,7 @@ namespace DeadFlock.GameRoom
         }
 
         // 손목 벨트가 잠기는 철컥 소리 (코드로 만듦)
-        void PlayClank()
+        public void PlayClank()
         {
             const int rate = 44100; int n = rate / 3;
             var d = new float[n];

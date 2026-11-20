@@ -90,6 +90,9 @@ namespace DeadFlock.Lobby
             onFinished?.Invoke();
         }
 
+        /// <summary>게임 방 연출용: 점멸 순서 없이 밝기(0~1)를 직접 정한다.</summary>
+        public void SetManual(float v) { if (running != null) { StopCoroutine(running); running = null; hum.Stop(); } SetLit(Mathf.Clamp01(v)); }
+
         float currentLit;
 
         void SetLit(float v)

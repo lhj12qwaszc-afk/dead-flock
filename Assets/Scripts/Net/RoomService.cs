@@ -81,6 +81,9 @@ namespace DeadFlock.Net
 #if UNITY_EDITOR
                 // 같은 컴퓨터에서 여러 창으로 시험할 때 창마다 다른 플레이어가 되도록.
                 opts.SetProfile(ProfileForThisEditor());
+#else
+                // 온라인 시험용 자동 플레이어(-dfauto)는 따로 된 임시 계정으로
+                if (Environment.GetCommandLineArgs().Contains("-dfauto")) opts.SetProfile("auto" + UnityEngine.Random.Range(0, 100000));
 #endif
                 await UnityServices.InitializeAsync(opts);
             }
@@ -118,6 +121,8 @@ namespace DeadFlock.Net
                 },
                 PlayerProperties = MyStartProperties(),
             };
+            GameNet.Ensure();               // 게임 중 행동을 주고받을 네트워크 (Relay)
+            opts.WithRelayNetwork();
             Attach(await MultiplayerService.Instance.CreateSessionAsync(opts));
         }
 
@@ -154,6 +159,7 @@ namespace DeadFlock.Net
             await EnsureSignedIn();
             await LeaveRoom();
             var opts = new JoinSessionOptions { Type = SessionType, Password = ServerPin(password), PlayerProperties = MyStartProperties() };
+            GameNet.Ensure();
             Attach(await MultiplayerService.Instance.JoinSessionByCodeAsync(code.Trim().ToUpperInvariant(), opts));
         }
 
@@ -162,6 +168,7 @@ namespace DeadFlock.Net
             await EnsureSignedIn();
             await LeaveRoom();
             var opts = new JoinSessionOptions { Type = SessionType, Password = ServerPin(password), PlayerProperties = MyStartProperties() };
+            GameNet.Ensure();
             Attach(await MultiplayerService.Instance.JoinSessionByIdAsync(id, opts));
         }
 
@@ -195,7 +202,7 @@ namespace DeadFlock.Net
         public async Task SetReady(bool ready)
         {
             if (Current == null) return;
-            Current.CurrentPlayer.SetProperty(KeyReady, new PlayerProperty(ready ? "1" : "0"));
+            Current.CurrentPlayer.SetProperty(KeyReady, new PlayerProperty(ready ? "1" : "0", VisibilityPropertyOptions.Member));   // 처음 만들 때와 같은 공개 범위여야 저장됨
             await Current.SaveCurrentPlayerDataAsync();
         }
 

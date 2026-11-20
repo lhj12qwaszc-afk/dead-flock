@@ -126,6 +126,8 @@ public static class BuildGameRoom
         var tableTop = New("M_GameTableTop", new Color(0.3f, 0.31f, 0.33f), 0.55f, 0.42f, grime, 1.5f);
         var wallG = New("M_GameRoomWall", new Color(0.26f, 0.28f, 0.3f), 0.05f, 0.18f, grime, 2f);
         var grille = New("M_SpeakerGrille", new Color(0.08f, 0.08f, 0.09f), 0.6f, 0.3f);
+        var cardBackM = New("M_CardBack", new Color(0.32f, 0.05f, 0.05f), 0f, 0.3f, grime, 0.6f);
+        var cardFaceM = New("M_CardFace", Color.white, 0f, 0.25f);
         AssetDatabase.SaveAssets();
 
         var chairPrefab = BuildChair(steel, dark, rust, leather, buckle);
@@ -268,6 +270,19 @@ public static class BuildGameRoom
         var bp = cso.FindProperty("birdPrefabs"); bp.arraySize = birds.Length;
         for (int i = 0; i < birds.Length; i++) bp.GetArrayElementAtIndex(i).objectReferenceValue = birds[i];
         cso.ApplyModifiedPropertiesWithoutUndo();
+
+        // Card rules on the table
+        var ct = ctrlGo.AddComponent<CardTable>();
+        var tso2 = new SerializedObject(ct);
+        tso2.FindProperty("room").objectReferenceValue = ctrl;
+        tso2.FindProperty("font").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/VITRO_Font_TTF/VITRO CORE TTF.ttf");
+        tso2.FindProperty("cardBack").objectReferenceValue = cardBackM;
+        tso2.FindProperty("cardFace").objectReferenceValue = cardFaceM;
+        tso2.FindProperty("tableCenter").objectReferenceValue = table;
+        var ex = ctrlGo.AddComponent<ExecutionDirector>();
+        var exso = new SerializedObject(ex); exso.FindProperty("room").objectReferenceValue = ctrl; exso.FindProperty("blood").objectReferenceValue = blood; exso.ApplyModifiedPropertiesWithoutUndo();
+        tso2.FindProperty("exec").objectReferenceValue = ex;
+        tso2.ApplyModifiedPropertiesWithoutUndo();
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         var list = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();

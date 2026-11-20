@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DeadFlock.Cards;
+using Unity.Collections;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+
+namespace DeadFlock.Net
+{
+    public enum NetOp : byte { Start = 1, Target, Pick, Refuse, Claim, EndSpeak, Answer, Forfeit, Hello }
+
+    /// <summary>게임 중 주고받는 행동 하나. A의 뜻: 지목 자리 / 카드 번호 / 주장 종류 / 답(0 거짓, 1 진실, 2 시간 초과) / 시작 seed / 나간 자리.</summary>
+    public struct NetEvent
+    {
+        public NetOp Op; public int A; public string Who;
+        public NetEvent(NetOp op, int a = 0, string who = null) { Op = op; A = a; Who = who; }
+        public override string ToString() => $"{Op}({A}) by {Who}";
+    }
+
+    /// <summary>
+    /// 카드 게임 온라인 동기화.
+    ///
+    /// 방식: 방장이 심판. 모든 행동(지목·고르기·거부·주장·답)은 방장에게 "요청"으로 보내고,
+    /// 방장은 자기가 가진 심판용 CardGame에 적용해 보고 규칙에 맞으면 모두에게 같은 순서로 "확정"을 보낸다.
+    /// 모든 컴퓨터는 같은 seed로 CardGame을 만들고 확정된 행동을 같은 순서로 적용하므로 카드·체력·차례가 똑같아진다.
+    /// 시간 초과(발언 30초·답변 15초)도 방장이 판정해서 보낸다. 게임 중 나간 사람은 방장이 탈락 처리한다.
+    ///
+    /// 오프라인(방 없이 게임 방 씬을 바로 켠 경우)에서는 같은 흐름을 이 컴퓨터 안에서만 돈다.
+    /// </summary>
+    public class GameNet : MonoBehaviour
+    {
+        const string ReqMsg = "df.req", EvMsg = "df.ev";
+
+        static GameNet instance;
+        public static GameNet Instance => instance ? instance : Ensure();
+
+        /// <summary>NetworkManager + UnityTransport + GameNet을 한 번만 만든다 (씬이 바뀌어도 유지).</summary>
+        public static GameNet Ensure()
+        {
+            if (instance) return instance;
+            var go = new GameObject("Net");
+            DontDestroyOnLoad(go);
+            var transport = go.AddComponent<UnityTransport>();
+            transport.DisconnectTimeoutMS = 10000;   // 게임 중 나간 사람을 10초 안에 알아챔 (기본 30초)
+            var nm = go.AddComponent<NetworkManager>();
+            nm.NetworkConfig ??= new NetworkConfig();
+            nm.NetworkConfig.NetworkTransport = transport;
+            nm.NetworkConfig.EnableSceneManagement = false;   // 씬은 각자 넘어간다 (대기실 → 복도 → 게임 방)
+            nm.NetworkConfig.ConnectionApproval = false;
+            instance = go.AddComponent<GameNet>();
+            instance.nm = nm;
+            nm.OnClientDisconnectCallback += instance.OnDisconnect;
+            return instance;
+        }
+
+        NetworkManager nm;
+        CustomMessagingManager registeredOn;
+
+        public bool Online => nm && nm.IsListening;
+        public bool IsAuthority => !Online || nm.IsServer;
+
+        /// <summary>확정된 행동이 순서대로 쌓인다. 게임 화면(CardTable)이 하나씩 꺼내 적용한다.</summary>
+        public readonly Queue<NetEvent> Inbox = new Queue<NetEvent>();
+
+        /// <summary>방장과의 연결이 끊김 (방장이 아닌 사람에게만).</summary>
+        public event Action ConnectionLost;
+
+        // ── 심판 (방장 / 오프라인) ──
+        CardGame referee;
+        List<string> order;
+        readonly HashSet<string> hello = new HashSet<string>();
+        readonly Dictionary<ulong, string> clientPlayer = new Dictionary<ulong, string>();
+        float helloDeadline;
+        bool matchOpen, started;
+
+        // ───────────── 게임 시작 / 끝 ─────────────
+
+        /// <summary>게임 방에 들어와 앉았을 때. 방장은 모두가 들어올 때까지(최대 25초) 기다렸다 시작을 보낸다.</summary>
+        public void BeginMatch(IReadOnlyList<string> seatOrder, string myId)
+        {
+            Inbox.Clear();
+            order = seatOrder.ToList();
+            referee = null; started = false; matchOpen = true;
+            if (IsAuthority)
+            {
+                helloDeadline = Time.unscaledTime + 25f;
+                hello.Add(myId);
+                if (!Online) foreach (var id in order) hello.Add(id);   // 오프라인: 컴퓨터 플레이어는 바로 준비
+            }
+            else Send(new NetEvent(NetOp.Hello, 0, myId));
+        }
+
+        public void EndMatch()
+        {
+            matchOpen = false; started = false; referee = null; order = null;
+            hello.Clear(); Inbox.Clear();
+        }
+
+        // ───────────── 행동 요청 ─────────────
+
+        /// <summary>
+        /// 행동 요청. who = 행동하는 플레이어 ID (내 행동이면 내 ID, 오프라인 컴퓨터면 그 ID).
+        /// who가 null이면 방장 판정(시간 초과 등) — 방장에게서만 의미가 있다.
+        /// </summary>
+        public void Request(NetEvent e)
+        {
+            if (IsAuthority) Process(e, e.Who, internalCall: e.Who == null);
+            else if (e.Who != null) Send(e);
+        }
+
+        void Process(NetEvent e, string sender, bool internalCall)
+        {
+            if (!started || referee == null) return;
+            if (!internalCall && !Allowed(e, sender)) { Debug.Log($"[GameNet] 거절: {e} (보낸 사람 {sender})"); return; }
+            if (!Apply(referee, e)) { Debug.Log($"[GameNet] 규칙에 안 맞음: {e}"); return; }
+            if (referee.Phase == Phase.Resolved) referee.NextTurn();   // 화면 쪽도 연출 뒤 NextTurn을 부른다
+            Broadcast(e);
+        }
+
+        bool Allowed(NetEvent e, string sender)
+        {
+            if (sender == null || order == null) return false;
+            int s = order.IndexOf(sender);
+            switch (e.Op)
+            {
+                case NetOp.Target: case NetOp.Claim: case NetOp.EndSpeak: return s == referee.Attacker;
+                case NetOp.Pick: case NetOp.Refuse: return s == referee.Target;
+                case NetOp.Answer: return s == referee.Target && e.A != 2;
+                default: return false;   // Start / Forfeit는 방장만
+            }
+        }
+
+        /// <summary>확정된 행동을 CardGame에 적용 (심판과 화면이 같은 함수를 쓴다). 규칙에 안 맞으면 false.</summary>
+        public static bool Apply(CardGame g, NetEvent e)
+        {
+            try
+            {
+                switch (e.Op)
+                {
+                    case NetOp.Target: g.ChooseTarget(e.A); return true;
+                    case NetOp.Pick: g.Pick(e.A); return true;
+                    case NetOp.Refuse: g.Refuse(); return true;
+                    case NetOp.Claim: g.SetClaim((CardKind)e.A); return true;
+                    case NetOp.EndSpeak: if (g.Phase != Phase.Speaking) return false; g.EndSpeaking(); return true;
+                    case NetOp.Answer: g.Answer(e.A == 2 ? (bool?)null : e.A == 1); return true;
+                    case NetOp.Forfeit: return g.Players[e.A].Alive && (g.Forfeit(e.A) || true);
+                    default: return false;
+                }
+            }
+            catch (InvalidOperationException) { return false; }
+        }
+
+        void Broadcast(NetEvent e)
+        {
+            Inbox.Enqueue(e);
+            if (!Online) return;
+            foreach (var id in nm.ConnectedClientsIds)
+                if (id != NetworkManager.ServerClientId) SendTo(EvMsg, id, e);
+        }
+
+        // ───────────── 매 프레임 ─────────────
+
+        void Update()
+        {
+            if (nm && nm.CustomMessagingManager != null && registeredOn != nm.CustomMessagingManager)
+            {
+                registeredOn = nm.CustomMessagingManager;
+                registeredOn.RegisterNamedMessageHandler(ReqMsg, OnRequest);
+                registeredOn.RegisterNamedMessageHandler(EvMsg, OnEvent);
+            }
+
+            // 방장: 모두 들어왔거나 25초가 지나면 시작. 안 들어온 사람은 탈락 처리.
+            if (IsAuthority && matchOpen && !started && order != null &&
+                (order.All(hello.Contains) || Time.unscaledTime > helloDeadline))
+            {
+                started = true;
+                int seed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
+                referee = new CardGame(order, seed);
+                referee.BeginTurn();
+                Broadcast(new NetEvent(NetOp.Start, seed));
+                for (int i = 0; i < order.Count; i++)
+                    if (!hello.Contains(order[i])) Process(new NetEvent(NetOp.Forfeit, i), null, true);
+            }
+        }
+
+        // ───────────── 보내기 / 받기 ─────────────
+
+        void Send(NetEvent e)
+        {
+            if (!Online) return;
+            SendTo(ReqMsg, NetworkManager.ServerClientId, e);
+        }
+
+        void SendTo(string msg, ulong client, NetEvent e)
+        {
+            using var w = new FastBufferWriter(256, Allocator.Temp);
+            w.WriteValueSafe((byte)e.Op);
+            w.WriteValueSafe(e.A);
+            w.WriteValueSafe(e.Who ?? "");
+            nm.CustomMessagingManager.SendNamedMessage(msg, client, w, NetworkDelivery.ReliableSequenced);
+        }
+
+        static NetEvent Read(FastBufferReader r)
+        {
+            r.ReadValueSafe(out byte op); r.ReadValueSafe(out int a); r.ReadValueSafe(out string who);
+            return new NetEvent((NetOp)op, a, string.IsNullOrEmpty(who) ? null : who);
+        }
+
+        // 방장이 받음: 다른 사람의 요청
+        void OnRequest(ulong sender, FastBufferReader r)
+        {
+            if (!nm.IsServer) return;
+            var e = Read(r);
+            if (e.Op == NetOp.Hello) { if (e.Who != null) { clientPlayer[sender] = e.Who; hello.Add(e.Who); } return; }
+            clientPlayer.TryGetValue(sender, out var who);
+            Process(e, who, internalCall: false);
+        }
+
+        // 모두가 받음: 방장이 확정한 행동
+        void OnEvent(ulong sender, FastBufferReader r)
+        {
+            if (nm.IsServer) return;
+            Inbox.Enqueue(Read(r));
+        }
+
+        void OnDisconnect(ulong clientId)
+        {
+            if (nm.IsServer)
+            {
+                // 게임 중 누가 나감 → 탈락
+                if (clientPlayer.TryGetValue(clientId, out var who))
+                {
+                    clientPlayer.Remove(clientId);
+                    if (started && order != null) { int s = order.IndexOf(who); if (s >= 0) Process(new NetEvent(NetOp.Forfeit, s), null, true); }
+                    else hello.Remove(who);
+                }
+            }
+            else if (clientId == nm.LocalClientId || clientId == NetworkManager.ServerClientId)
+            {
+                if (matchOpen) ConnectionLost?.Invoke();
+            }
+        }
+    }
+}
