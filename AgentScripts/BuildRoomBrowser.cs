@@ -73,7 +73,7 @@ public static class BuildRoomBrowser
         var pimg = panel.gameObject.AddComponent<Image>(); pimg.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(S + "Panel/Settings_Panel_BG.png"); pimg.preserveAspect = true;
         var title = Rect("TitlePlate", panel, new Vector2(560, 106), new Vector2(0, 372));
         var timg = title.gameObject.AddComponent<Image>(); timg.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(S + "Panel/Settings_TitlePlate.png"); timg.preserveAspect = true;
-        Txt(Rect("Title", title, new Vector2(400, 80), new Vector2(0, 2)), "방 찾기", core, 46, Cream);
+        var winTitle = Txt(Rect("Title", title, new Vector2(400, 80), new Vector2(0, 2)), "방 찾기", core, 46, Cream);
 
         // --- list ---
         var listBg = Rect("List", panel, new Vector2(690, 490), new Vector2(-175, 45)); Box(listBg, new Color(0.03f, 0.02f, 0.015f, 0.6f));
@@ -102,7 +102,7 @@ public static class BuildRoomBrowser
         // --- right column ---
         var create = Btn("Btn_Create", panel, new Vector2(270, 90), new Vector2(330, 200), "방 만들기", 30);
         var refresh = Btn("Btn_Refresh", panel, new Vector2(270, 80), new Vector2(330, 110), "새로고침", 28);
-        Txt(Rect("CodeLabel", panel, new Vector2(270, 40), new Vector2(330, 30)), "참가 코드", core, 26, Red);
+        var codeLabel = Txt(Rect("CodeLabel", panel, new Vector2(270, 40), new Vector2(330, 30)), "참가 코드", core, 26, Red);
         var code = Input("CodeInput", panel, new Vector2(270, 62), new Vector2(330, -20), "코드 입력");
         var joinCode = Btn("Btn_JoinCode", panel, new Vector2(270, 80), new Vector2(330, -105), "코드로 참가", 28);
 
@@ -110,20 +110,20 @@ public static class BuildRoomBrowser
         var close = Btn("Btn_Close", panel, new Vector2(240, 83), new Vector2(0, -290), "닫기", 30);
 
         // --- create page ---
-        var cp = Rect("CreatePage", panel, new Vector2(1010, 500), new Vector2(0, 30)); Box(cp, new Color(0.06f, 0.04f, 0.035f, 1f));
-        Txt(Rect("Head", cp, new Vector2(600, 50), new Vector2(0, 200)), "방 만들기", core, 36, Red);
-        Txt(Rect("NameNote", cp, new Vector2(800, 44), new Vector2(0, 130)), "방 이름은 만든 순서대로 자동으로 정해집니다 (예: 대기실 03)", pride, 24, Dim);
+        var cp = Rect("CreatePage", panel, new Vector2(1010, 580), new Vector2(0, 25)); Box(cp, new Color(0, 0, 0, 0));
 
-        Txt(Rect("CountLabel", cp, new Vector2(200, 50), new Vector2(-330, 20)), "인원", core, 28, Cream, TextAnchor.MiddleLeft);
+        var roomName = Txt(Rect("RoomName", cp, new Vector2(800, 80), new Vector2(0, 210)), "", core, 66, Cream);
+
+        Txt(Rect("CountLabel", cp, new Vector2(240, 60), new Vector2(-330, 80)), "인원", core, 38, Cream, TextAnchor.MiddleLeft);
         var counts = new Button[3];
-        for (int i = 0; i < 3; i++) counts[i] = Btn($"Btn_Count{i + 2}", cp, new Vector2(150, 70), new Vector2(-110 + i * 170, 20), $"{i + 2}명", 28);
-        Txt(Rect("PwLabel", cp, new Vector2(200, 50), new Vector2(-330, -70)), "비밀번호", core, 28, Cream, TextAnchor.MiddleLeft);
-        var pwIn = Input("PasswordInput", cp, new Vector2(560, 62), new Vector2(110, -70), "선택 사항 · 숫자 4자리", true);
-        var createOk = Btn("Btn_CreateOk", cp, new Vector2(240, 83), new Vector2(-140, -180), "만들기", 30);
-        var createNo = Btn("Btn_CreateCancel", cp, new Vector2(240, 83), new Vector2(140, -180), "취소", 30);
+        for (int i = 0; i < 3; i++) counts[i] = Btn($"Btn_Count{i + 2}", cp, new Vector2(190, 86), new Vector2(-95 + i * 215, 80), $"{i + 2}명", 34);
+        Txt(Rect("PwLabel", cp, new Vector2(240, 60), new Vector2(-330, -40)), "비밀번호", core, 38, Cream, TextAnchor.MiddleLeft);
+        var pwIn = Input("PasswordInput", cp, new Vector2(620, 80), new Vector2(120, -40), "선택 사항 · 숫자 4자리", true); pwIn.textComponent.fontSize = 34; ((Text)pwIn.placeholder).fontSize = 30;
+        var createOk = Btn("Btn_CreateOk", cp, new Vector2(290, 100), new Vector2(-165, -175), "만들기", 36);
+        var createNo = Btn("Btn_CreateCancel", cp, new Vector2(290, 100), new Vector2(165, -175), "취소", 36);
 
         // --- password page ---
-        var pp = Rect("PasswordPage", panel, new Vector2(1010, 500), new Vector2(0, 30)); Box(pp, new Color(0.06f, 0.04f, 0.035f, 1f));
+        var pp = Rect("PasswordPage", panel, new Vector2(1010, 500), new Vector2(0, 30)); Box(pp, new Color(0, 0, 0, 0));
         var ptitle = Txt(Rect("Head", pp, new Vector2(800, 50), new Vector2(0, 120)), "비밀번호", core, 34, Red);
         var joinPw = Input("JoinPasswordInput", pp, new Vector2(560, 62), new Vector2(0, 20), "비밀번호 입력", true);
         var pwOk = Btn("Btn_PwOk", pp, new Vector2(240, 83), new Vector2(-140, -110), "들어가기", 30);
@@ -139,7 +139,9 @@ public static class BuildRoomBrowser
         Set("menuAudio", canvas.GetComponent<MainMenuAudio>()); Set("blockWhileOpen", block);
         Set("listContent", content); Set("rowTemplate", rb); Set("emptyText", empty); Set("refreshButton", refresh); Set("createButton", create);
         Set("codeInput", code); Set("joinCodeButton", joinCode); Set("closeButton", close); Set("statusText", status);
-        Set("createPage", cp.gameObject); Set("passwordInput", pwIn); Set("createConfirm", createOk); Set("createCancel", createNo);
+        Set("createPage", cp.gameObject); Set("windowTitle", winTitle);
+        { var bo = so.FindProperty("browseOnly"); var arr2 = new GameObject[] { listBg.gameObject, create.gameObject, refresh.gameObject, codeLabel.gameObject, code.gameObject, joinCode.gameObject }; bo.arraySize = arr2.Length; for (int k = 0; k < arr2.Length; k++) bo.GetArrayElementAtIndex(k).objectReferenceValue = arr2[k]; }
+        Set("roomNameText", roomName); Set("passwordInput", pwIn); Set("createConfirm", createOk); Set("createCancel", createNo);
         Set("passwordPage", pp.gameObject); Set("passwordTitle", ptitle); Set("joinPasswordInput", joinPw); Set("passwordConfirm", pwOk); Set("passwordCancel", pwNo);
         var arr = so.FindProperty("countButtons"); arr.arraySize = 3; for (int i = 0; i < 3; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = counts[i];
         so.ApplyModifiedPropertiesWithoutUndo();

@@ -106,7 +106,7 @@ namespace DeadFlock.Net
             var opts = new SessionOptions
             {
                 Type = SessionType,
-                Name = await NextRoomName(),
+                Name = string.IsNullOrWhiteSpace(roomName) ? await NextRoomName() : roomName,
                 MaxPlayers = Mathf.Clamp(maxPlayers, MinPlayers, MaxPlayersLimit),
                 IsPrivate = false,
                 Password = ServerPin(password),

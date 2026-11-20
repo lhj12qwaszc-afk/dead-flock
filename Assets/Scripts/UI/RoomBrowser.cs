@@ -37,6 +37,11 @@ namespace DeadFlock.UI
         [Header("Create page")]
         [SerializeField] GameObject createPage;
         [SerializeField] InputField nameInput;
+        [Tooltip("만들어질 방 이름(대기실 번호)을 보여 줄 글자")]
+        [SerializeField] Text roomNameText;
+        [Tooltip("방 만들기·비밀번호 화면일 때 숨길 방 찾기 화면 요소들")]
+        [SerializeField] GameObject[] browseOnly;
+        [SerializeField] Text windowTitle;
         [SerializeField] Button[] countButtons; // 2, 3, 4
         [SerializeField] InputField passwordInput;
         [SerializeField] Button createConfirm;
@@ -195,7 +200,7 @@ namespace DeadFlock.UI
             Click();
             var pw = passwordInput.text;
             if (pw.Length > 0 && !RoomService.IsValidPin(pw)) { Status("비밀번호는 숫자 4자리로 정하세요"); return; }
-            string name = "";
+            string name = nextName;
             int max = count;
             Join(() => RoomService.Instance.CreateRoom(name, max, pw));
         }
@@ -222,15 +227,38 @@ namespace DeadFlock.UI
                 countButtons[i].GetComponentInChildren<Text>().color = (i + 2 == n) ? On : Off;
         }
 
+        string nextName = "";
+        async void ShowNextName()
+        {
+            nextName = "";
+            if (roomNameText) roomNameText.text = "";
+            try
+            {
+                var n = await RoomService.Instance.NextRoomName();
+                if (!createPage.activeSelf) return;
+                nextName = n;
+                if (roomNameText) roomNameText.text = n;
+            }
+            catch (System.Exception e) { Status(RoomService.Explain(e)); }
+        }
+
+        void SetBrowseVisible(bool visible, string title)
+        {
+            if (browseOnly != null) foreach (var g in browseOnly) if (g) g.SetActive(visible);
+            if (windowTitle) windowTitle.text = title;
+        }
+
         void ShowCreate(bool show)
         {
             createPage.SetActive(show);
-            if (show) { passwordInput.text = ""; Status(""); Select(passwordInput.gameObject); }
+            SetBrowseVisible(!show, show ? "방 만들기" : "방 찾기");
+            if (show) { passwordInput.text = ""; Status(""); Select(passwordInput.gameObject); ShowNextName(); }
         }
 
         void ShowPassword(bool show, string title, Action<string> onConfirm)
         {
             passwordPage.SetActive(show);
+            SetBrowseVisible(!show, show ? "비밀번호" : "방 찾기");
             pendingPasswordJoin = onConfirm;
             if (show) { passwordTitle.text = title; joinPasswordInput.text = ""; Select(joinPasswordInput.gameObject); }
         }
