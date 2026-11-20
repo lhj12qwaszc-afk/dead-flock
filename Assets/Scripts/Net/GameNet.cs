@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace DeadFlock.Net
 {
-    public enum NetOp : byte { Start = 1, Target, Pick, Refuse, Claim, EndSpeak, Answer, Forfeit, Hello }
+    public enum NetOp : byte { Start = 1, Target, Pick, Refuse, Claim, EndSpeak, Answer, Forfeit, Hello, VoteStart, Vote, VoteResult, Leave }
 
     /// <summary>게임 중 주고받는 행동 하나. A의 뜻: 지목 자리 / 카드 번호 / 주장 종류 / 답(0 거짓, 1 진실, 2 시간 초과) / 시작 seed / 나간 자리.</summary>
     public struct NetEvent
@@ -82,7 +82,9 @@ namespace DeadFlock.Net
         {
             Inbox.Clear();
             order = seatOrder.ToList();
+            this.myId = myId;
             referee = null; started = false; matchOpen = true;
+            voteOpen = false; votes.Clear(); left.Clear();
             if (IsAuthority)
             {
                 helloDeadline = Time.unscaledTime + 25f;
@@ -96,6 +98,7 @@ namespace DeadFlock.Net
         {
             matchOpen = false; started = false; referee = null; order = null;
             hello.Clear(); Inbox.Clear();
+            voteOpen = false; votes.Clear(); left.Clear();
         }
 
         // ───────────── 행동 요청 ─────────────
@@ -171,6 +174,8 @@ namespace DeadFlock.Net
                 registeredOn.RegisterNamedMessageHandler(EvMsg, OnEvent);
             }
 
+            if (IsAuthority && voteOpen) CheckVote();
+
             // 방장: 모두 들어왔거나 25초가 지나면 시작. 안 들어온 사람은 탈락 처리.
             if (IsAuthority && matchOpen && !started && order != null &&
                 (order.All(hello.Contains) || Time.unscaledTime > helloDeadline))
@@ -183,6 +188,78 @@ namespace DeadFlock.Net
                 for (int i = 0; i < order.Count; i++)
                     if (!hello.Contains(order[i])) Process(new NetEvent(NetOp.Forfeit, i), null, true);
             }
+        }
+
+        // ───────────── 재경기 투표 (기획 93~97번) ─────────────
+        //
+        // 누군가 '다시 플레이'를 누르면 투표 시작 (누른 사람은 찬성). 15초 안에 남아 있는 전원이 찬성해야 통과.
+        // 반대가 하나라도 있거나 15초 안에 답하지 않은 사람이 있으면 부결. 방장이 집계해서 결과를 보낸다.
+
+        /// <summary>투표 시작(A=투표를 연 자리) / 누가 투표함(A=1 찬성, 0 반대) / 결과(A=1 통과, 0 부결).</summary>
+        public event Action<NetEvent> VoteEvent;
+        public const float VoteSeconds = 15f;
+
+        readonly Dictionary<string, bool> votes = new Dictionary<string, bool>();
+        readonly HashSet<string> left = new HashSet<string>();   // 결과 화면을 떠났거나 연결이 끊긴 사람
+        bool voteOpen; float voteEnd;
+        string myId;
+
+        public void RequestVoteStart(string me) => SendVote(new NetEvent(NetOp.VoteStart, 0, me));
+        public void RequestVote(string me, bool yes) => SendVote(new NetEvent(NetOp.Vote, yes ? 1 : 0, me));
+        /// <summary>결과 화면을 떠남 (대기실·메인 메뉴로). 투표 대상에서 빠진다.</summary>
+        public void RequestLeave(string me) => SendVote(new NetEvent(NetOp.Leave, 0, me));
+
+        void SendVote(NetEvent e)
+        {
+            if (IsAuthority) HandleVote(e);
+            else Send(e);
+        }
+
+        void HandleVote(NetEvent e)
+        {
+            if (order == null || e.Who == null) return;
+            switch (e.Op)
+            {
+                case NetOp.Leave:
+                    left.Add(e.Who);
+                    break;
+                case NetOp.VoteStart:
+                    if (voteOpen) { HandleVote(new NetEvent(NetOp.Vote, 1, e.Who)); return; }
+                    voteOpen = true; voteEnd = Time.unscaledTime + VoteSeconds; votes.Clear();
+                    BroadcastVote(new NetEvent(NetOp.VoteStart, order.IndexOf(e.Who), e.Who));
+                    HandleVote(new NetEvent(NetOp.Vote, 1, e.Who));
+                    return;
+                case NetOp.Vote:
+                    if (!voteOpen || votes.ContainsKey(e.Who)) return;
+                    votes[e.Who] = e.A == 1;
+                    BroadcastVote(new NetEvent(NetOp.Vote, e.A, e.Who));
+                    break;
+            }
+            CheckVote();
+        }
+
+        IEnumerable<string> Voters => order.Where(id => !left.Contains(id) && (id == myId || (Online && clientPlayer.ContainsValue(id))));   // 오프라인 컴퓨터는 투표 안 함
+
+        void CheckVote()
+        {
+            if (!voteOpen) return;
+            var voters = Voters.ToList();
+            bool anyNo = votes.Any(v => !v.Value);
+            bool allYes = voters.Count > 0 && voters.All(id => votes.TryGetValue(id, out var y) && y);
+            bool timeUp = Time.unscaledTime > voteEnd;
+            if (anyNo || allYes || timeUp)
+            {
+                voteOpen = false;
+                BroadcastVote(new NetEvent(NetOp.VoteResult, allYes && !anyNo ? 1 : 0));
+            }
+        }
+
+        void BroadcastVote(NetEvent e)
+        {
+            VoteEvent?.Invoke(e);
+            if (!Online) return;
+            foreach (var id in nm.ConnectedClientsIds)
+                if (id != NetworkManager.ServerClientId) SendTo(EvMsg, id, e);
         }
 
         // ───────────── 보내기 / 받기 ─────────────
@@ -213,6 +290,7 @@ namespace DeadFlock.Net
         {
             if (!nm.IsServer) return;
             var e = Read(r);
+            if (e.Op == NetOp.VoteStart || e.Op == NetOp.Vote || e.Op == NetOp.Leave) { if (clientPlayer.TryGetValue(sender, out var vw)) HandleVote(new NetEvent(e.Op, e.A, vw)); return; }
             if (e.Op == NetOp.Hello) { if (e.Who != null) { clientPlayer[sender] = e.Who; hello.Add(e.Who); } return; }
             clientPlayer.TryGetValue(sender, out var who);
             Process(e, who, internalCall: false);
@@ -222,7 +300,9 @@ namespace DeadFlock.Net
         void OnEvent(ulong sender, FastBufferReader r)
         {
             if (nm.IsServer) return;
-            Inbox.Enqueue(Read(r));
+            var ev = Read(r);
+            if (ev.Op == NetOp.VoteStart || ev.Op == NetOp.Vote || ev.Op == NetOp.VoteResult) { VoteEvent?.Invoke(ev); return; }
+            Inbox.Enqueue(ev);
         }
 
         void OnDisconnect(ulong clientId)
@@ -233,6 +313,7 @@ namespace DeadFlock.Net
                 if (clientPlayer.TryGetValue(clientId, out var who))
                 {
                     clientPlayer.Remove(clientId);
+                    left.Add(who);
                     if (started && order != null) { int s = order.IndexOf(who); if (s >= 0) Process(new NetEvent(NetOp.Forfeit, s), null, true); }
                     else hello.Remove(who);
                 }

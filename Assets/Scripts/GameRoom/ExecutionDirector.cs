@@ -34,6 +34,7 @@ namespace DeadFlock.GameRoom
         AudioClip thud, buzz, grind, crash, hiss, hum, drag;
         float roomLevel = 1f;
         CctvView cctv;
+        public CctvView Cctv => cctv;
         readonly HashSet<int> dead = new HashSet<int>();
 
         public float RoomLevel => roomLevel;

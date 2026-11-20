@@ -259,6 +259,17 @@ namespace DeadFlock.Net
         // ---------- 읽기 도우미 ----------
 
         /// <summary>방장에게만 보이는 방 비밀번호 (없으면 null).</summary>
+        /// <summary>게임이 끝나면 방장이 방을 다음 판 준비 상태로 되돌린다 (시작 전 상태, 좌석 비움, 잠금은 인원 규칙대로).</summary>
+        public async Task ResetForNextGame()
+        {
+            if (!IsHost) return;
+            var h = Current.AsHost();
+            h.SetProperty(KeyState, new SessionProperty("wait"));
+            h.SetProperty(KeySeats, new SessionProperty(""));
+            h.IsLocked = ManualLocked || h.PlayerCount >= Capacity;
+            try { await h.SavePropertiesAsync(); } catch (Exception e) { Debug.LogWarning(e.Message); }
+        }
+
         public string HostPin => IsHost && Current.Properties.TryGetValue(KeyPin, out var p) && !string.IsNullOrEmpty(p.Value) ? p.Value : null;
 
         public int Capacity
@@ -326,6 +337,7 @@ namespace DeadFlock.Net
         void OnChanged()
         {
             if (Current == null) return;
+            if (startRaised && Current.Properties.TryGetValue(KeyState, out var st0) && st0.Value != "start") startRaised = false;   // 다음 판 시작을 다시 알 수 있게
             if (!startRaised && Current.Properties.TryGetValue(KeyState, out var st) && st.Value == "start")
             {
                 startRaised = true;

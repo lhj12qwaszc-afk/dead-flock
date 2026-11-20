@@ -22,6 +22,22 @@ public static class BuildGameRoom
 
     static Shader lit;
     static Material M(string n) { var m = AssetDatabase.LoadAssetAtPath<Material>(L + n + ".mat"); if (!m) throw new System.Exception("missing " + n); return m; }
+    // 카드 모서리의 투명한 부분을 잘라냄
+    static Material AlphaClip(Material m)
+    {
+        m.SetFloat("_AlphaClip", 1f); m.SetFloat("_Cutoff", 0.5f); m.EnableKeyword("_ALPHATEST_ON");
+        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+        EditorUtility.SetDirty(m); return m;
+    }
+    // 카드는 머리 위 강한 조명 바로 아래 있어 하얗게 날아가므로, 색을 낮추고 반사광을 끔
+    static readonly Color CardTint = new Color(0.42f, 0.42f, 0.42f);
+    static Material Matte(Material m)
+    {
+        m.SetFloat("_SpecularHighlights", 0f); m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        m.SetFloat("_EnvironmentReflections", 0f); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        EditorUtility.SetDirty(m); return m;
+    }
+
     static Material New(string name, Color c, float metal, float smooth, Texture tex = null, float tiling = 1f)
     {
         string p = $"{MatDir}/{name}.mat";
@@ -126,8 +142,18 @@ public static class BuildGameRoom
         var tableTop = New("M_GameTableTop", new Color(0.3f, 0.31f, 0.33f), 0.55f, 0.42f, grime, 1.5f);
         var wallG = New("M_GameRoomWall", new Color(0.26f, 0.28f, 0.3f), 0.05f, 0.18f, grime, 2f);
         var grille = New("M_SpeakerGrille", new Color(0.08f, 0.08f, 0.09f), 0.6f, 0.3f);
-        var cardBackM = New("M_CardBack", new Color(0.32f, 0.05f, 0.05f), 0f, 0.3f, grime, 0.6f);
-        var cardFaceM = New("M_CardFace", Color.white, 0f, 0.25f);
+        // 카드 그림 (Assets/Textures/Cards): 뒷면은 재질에, 앞면 4종은 CardTable이 카드마다 바꿔 끼움
+        string[] cardNames = { "Card_Safe", "Card_Danger", "Card_RareDanger", "Card_Special", "Card_Back" };
+        foreach (var cn in cardNames)
+        {
+            var ti = (TextureImporter)AssetImporter.GetAtPath($"Assets/Textures/Cards/{cn}.png");
+            if (ti == null) continue;
+            ti.textureType = TextureImporterType.Default; ti.alphaIsTransparency = true; ti.wrapMode = TextureWrapMode.Clamp; ti.maxTextureSize = 1024; ti.mipmapEnabled = true;
+            ti.SaveAndReimport();
+        }
+        var cardTex = cardNames.Select(cn => AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Textures/Cards/{cn}.png")).ToArray();
+        var cardBackM = Matte(AlphaClip(New("M_CardBack", CardTint, 0f, 0.05f, cardTex[4])));
+        var cardFaceM = Matte(AlphaClip(New("M_CardFace", CardTint, 0f, 0.05f, cardTex[0])));
         AssetDatabase.SaveAssets();
 
         var chairPrefab = BuildChair(steel, dark, rust, leather, buckle);
@@ -279,6 +305,18 @@ public static class BuildGameRoom
         tso2.FindProperty("cardBack").objectReferenceValue = cardBackM;
         tso2.FindProperty("cardFace").objectReferenceValue = cardFaceM;
         tso2.FindProperty("tableCenter").objectReferenceValue = table;
+        var ftp = tso2.FindProperty("faceTextures"); ftp.arraySize = 4;
+        for (int i = 0; i < 4; i++) ftp.GetArrayElementAtIndex(i).objectReferenceValue = cardTex[i];
+        // 참가자 목록 아이콘 (Assets/Textures/GameRoomUI)
+        string[] hudNames = { "HP_Full", "HP_Empty", "Veto_On", "Mark_Turn", "Mark_Target", "Mark_Dead" };
+        var htp = tso2.FindProperty("hudIcons"); htp.arraySize = hudNames.Length;
+        for (int i = 0; i < hudNames.Length; i++)
+        {
+            string hp = $"Assets/Textures/GameRoomUI/{hudNames[i]}.png";
+            var hti = (TextureImporter)AssetImporter.GetAtPath(hp);
+            if (hti != null) { hti.textureType = TextureImporterType.Default; hti.alphaIsTransparency = true; hti.wrapMode = TextureWrapMode.Clamp; hti.maxTextureSize = 256; hti.mipmapEnabled = true; hti.SaveAndReimport(); }
+            htp.GetArrayElementAtIndex(i).objectReferenceValue = AssetDatabase.LoadAssetAtPath<Texture2D>(hp);
+        }
         var ex = ctrlGo.AddComponent<ExecutionDirector>();
         var exso = new SerializedObject(ex); exso.FindProperty("room").objectReferenceValue = ctrl; exso.FindProperty("blood").objectReferenceValue = blood; exso.ApplyModifiedPropertiesWithoutUndo();
         tso2.FindProperty("exec").objectReferenceValue = ex;

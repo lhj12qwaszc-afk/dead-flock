@@ -52,6 +52,16 @@ namespace DeadFlock.GameRoom
         public bool LookLocked { get; set; }
         public Camera PlayerCamera => playerCamera;
 
+        /// <summary>게임이 끝나 CCTV로 내 자리를 비출 때, 1인칭이라 없던 내 몸을 앉혀 둔다.</summary>
+        public void ShowMyBody()
+        {
+            if (birds[MySeat]) return;
+            var b = Instantiate(birdPrefabs[MySeat % birdPrefabs.Length], seatsRoot.GetChild(MySeat));
+            b.name = "Player_" + (MySeat + 1);
+            var num = b.GetComponentInChildren<TextMesh>(true); if (num) num.text = labels[MySeat];
+            birds[MySeat] = b;
+        }
+
         /// <summary>탈락 후 관전: 카메라를 옮기고 그 자리에서 둘러보기.</summary>
         public void Spectate(Vector3 pos, Quaternion rot)
         {

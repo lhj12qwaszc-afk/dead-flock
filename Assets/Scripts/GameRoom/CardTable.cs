@@ -26,6 +26,8 @@ namespace DeadFlock.GameRoom
         [SerializeField] Font font;
         [SerializeField] Material cardBack;
         [SerializeField] Material cardFace;
+        [SerializeField] Texture2D[] faceTextures;   // 앞면 그림: 안전, 위험, 희귀 위험, 특수 (CardKind 순서)
+        [SerializeField] Texture2D[] hudIcons;       // 참가자 목록: 체력 있음, 체력 없음, 거부권, 차례, 지목됨, 탈락
         [SerializeField] Transform tableCenter;
         [SerializeField] float tableHeight = 0.834f;
         [Tooltip("시험용: 내 차례도 컴퓨터가 대신 둔다")]
@@ -40,7 +42,8 @@ namespace DeadFlock.GameRoom
 
         // UI
         Text statusText, timerText, secretText;
-        Text[] playerRows;
+        RectTransform playerPanel;
+        HudRow[] rows;
         RectTransform buttonBar;
 
         int me;
@@ -107,8 +110,39 @@ namespace DeadFlock.GameRoom
             RefreshRows();
             ClearButtons(); timerText.text = "";
             statusText.text = w == me ? "당신이 최후의 생존자입니다." : $"최후의 생존자: {room.LabelOf(w)}";
-            var s = room.StrapsAt(w); if (s) s.Unlock();   // 기획 80번: 생존자만 벨트가 풀린다
-            net.EndMatch();
+            Say("진행자", w == me ? "축하드립니다. 당신이 최후의 생존자입니다." : $"수고 많으셨습니다. 최후의 생존자는 {room.LabelOf(w)}입니다.");
+            yield return new WaitForSeconds(2f);
+
+            // 기획 80·81번: 생존자만 벨트가 풀리고, 모두의 화면이 생존자를 비추는 CCTV로 바뀐다
+            if (w == me) room.ShowMyBody();
+            if (exec && exec.Cctv) { yield return exec.Cctv.Begin(room.SeatAt(w), w + 1); yield return new WaitForSeconds(0.8f); }
+            var s = room.StrapsAt(w); if (s) s.Unlock();
+            room.PlayClank();
+            yield return new WaitForSeconds(3.5f);
+
+            // 기획 82~97번: 수감 기록 결과 화면
+            var rows = new List<ResultScreen.Row>
+            {
+                new ResultScreen.Row { Number = room.LabelOf(w), Me = w == me, Alive = true, Record = "최후의 생존자" }
+            };
+            for (int i = elimOrder.Count - 1; i >= 0; i--)   // 마지막에 탈락한 사람부터 (기획 88번)
+            {
+                int p = elimOrder[i];
+                rows.Add(new ResultScreen.Row { Number = room.LabelOf(p), Me = p == me, Alive = false, Record = $"{elimCause[p]} ({elimTurn[p]}턴)" });
+            }
+            var rsv = FindAnyObjectByType<RoomService>();
+            gameObject.AddComponent<ResultScreen>().Show(font, rows, rsv != null && rsv.InRoom ? rsv.RoomNumber : "", MyId,
+                id => { int i = room.Order.ToList().IndexOf(id); return i < 0 ? "누군가" : i == me ? "당신" : room.LabelOf(i); });
+        }
+
+        // 탈락 기록 (결과 화면용)
+        readonly List<int> elimOrder = new List<int>();
+        readonly Dictionary<int, string> elimCause = new Dictionary<int, string>();
+        readonly Dictionary<int, int> elimTurn = new Dictionary<int, int>();
+        void Record(int p, string cause)
+        {
+            if (elimOrder.Contains(p)) return;
+            elimOrder.Add(p); elimCause[p] = cause; elimTurn[p] = game.Turn;
         }
 
         // ── 확정된 행동 받기 ──
@@ -125,6 +159,7 @@ namespace DeadFlock.GameRoom
         {
             if (!game.Players[p].Alive) return;
             bool involved = game.Forfeit(p);
+            Record(p, "연결 끊김");
             var bird = room.BirdAt(p); if (bird) bird.SetActive(false);
             RefreshRows();
             statusText.text = $"{room.LabelOf(p)}의 연결이 끊겨 탈락했습니다.";
@@ -297,6 +332,7 @@ namespace DeadFlock.GameRoom
             // 5) 탈락 — 처형 연출 (일반 3초 / 희귀 5초 / 특수 8초)
             if (o.Eliminated)
             {
+                Record(tgt, o.Refused ? "선택 거부" : o.Card == CardKind.Special ? "특수 카드" : o.Card == CardKind.RareDanger ? "희귀 위험 카드" : "위험 카드");
                 statusText.text = tgt == me ? "" : $"{room.LabelOf(tgt)} 탈락.";
                 ClearButtons(); timerText.text = "";
                 if (exec) yield return exec.Execute(tgt, o.Card, tgt == me);
@@ -306,43 +342,53 @@ namespace DeadFlock.GameRoom
             }
         }
 
+        // 특수 카드 도전 화면 (CRT 단말기)
+        ChallengeScreen crt;
+        ChallengeScreen Crt
+        {
+            get
+            {
+                if (crt) return crt;
+                crt = new GameObject("ChallengeScreen").AddComponent<ChallengeScreen>();
+                crt.transform.SetParent(transform, false);
+                crt.Init(font, faceTextures, room.SfxGroup);
+                return crt;
+            }
+        }
+
+        string Who(int i) => i == me ? "당신" : room.LabelOf(i);
+
         IEnumerator Challenge(int atk, int tgt, Action<TurnOutcome> done)
         {
             Say("진행자", "특수 카드입니다. 마지막 기회를 드리겠습니다.");
-            yield return new WaitForSeconds(2f);
+            yield return new WaitForSeconds(1.6f);
+            statusText.text = "";
+            yield return Crt.Open();
 
             // 발언 (30초) — 공격자만 비밀 카드 종류를 본다. 시간이 다 되면 방장이 '발언 종료'를 보낸다.
             float t = CardGame.SpeakSeconds;
             bool speakingDone = false, timeoutSent = false;
             float botAt = Bot(atk) ? CardGame.SpeakSeconds - Random.Range(2.5f, 5f) : -1f;
-            if (Human(atk))
-            {
-                secretText.text = $"비밀 카드: {KindName(game.SecretCard)}";
-                statusText.text = $"{room.LabelOf(tgt)}에게 이 카드가 무엇이라고 주장할지 고르고, 설득한 뒤 '발언 종료'를 누르세요.";
-                ClearButtons();
-                foreach (var k in new[] { CardKind.Safe, CardKind.Danger, CardKind.Special })
-                    AddButton($"\"{KindName(k)}\" 주장", () => net.Request(new NetEvent(NetOp.Claim, (int)k, MyId)));
-                AddButton("발언 종료", () => net.Request(new NetEvent(NetOp.EndSpeak, 0, MyId)));
-            }
-            else statusText.text = $"{room.LabelOf(atk)}이(가) 비밀 카드를 보고 발언하고 있습니다…";
+            Crt.ShowSpeaking(Human(atk), Who(atk), Who(tgt), game.SecretCard,
+                k => net.Request(new NetEvent(NetOp.Claim, (int)k, MyId)),
+                () => net.Request(new NetEvent(NetOp.EndSpeak, 0, MyId)));
 
             while (!speakingDone)
             {
-                if (PumpForfeit()) yield break;
+                if (PumpForfeit()) { Crt.Close(); yield break; }
                 while (net.Inbox.Count > 0 && net.Inbox.Peek().Op != NetOp.Forfeit)
                 {
                     var e = net.Inbox.Dequeue();
                     if (e.Op == NetOp.Claim)
                     {
                         game.SetClaim((CardKind)e.A);
-                        if (Human(atk)) statusText.text = $"주장: \"이 카드는 {KindName(game.Claim.Value)} 카드입니다.\"  설득한 뒤 '발언 종료'를 누르세요.";
+                        if (Human(atk)) Crt.ShowMyClaim(game.Claim.Value);
                     }
                     else if (e.Op == NetOp.EndSpeak) { game.EndSpeaking(); speakingDone = true; break; }
                 }
                 if (speakingDone) break;
-                TakeButton()?.Invoke();
                 t -= Time.deltaTime;
-                timerText.text = Mathf.CeilToInt(Mathf.Max(0, t)).ToString();
+                Crt.SetTimer(t, false);
                 if (botAt > 0 && t <= botAt)
                 {
                     botAt = -1f;
@@ -353,50 +399,43 @@ namespace DeadFlock.GameRoom
                 if (t <= 0 && !timeoutSent && net.IsAuthority) { timeoutSent = true; net.Request(new NetEvent(NetOp.EndSpeak)); }   // 기획 120번
                 yield return null;
             }
-            ClearButtons(); secretText.text = "";
 
-            // 답변 (15초)
-            string claimLine = $"{room.LabelOf(atk)}의 주장: \"이 카드는 {KindName(game.Claim.Value)} 카드입니다.\"";
+            // 답변 (15초) — 마지막 5초는 붉은 숫자 + 경고음
             t = CardGame.AnswerSeconds;
             timeoutSent = false;
             botAt = Bot(tgt) ? CardGame.AnswerSeconds - Random.Range(2f, 6f) : -1f;
-            if (Human(tgt))
-            {
-                statusText.text = claimLine + "  진실일까요, 거짓일까요?";
-                AddButton("진실", () => { net.Request(new NetEvent(NetOp.Answer, 1, MyId)); ClearButtons(); });
-                AddButton("거짓", () => { net.Request(new NetEvent(NetOp.Answer, 0, MyId)); ClearButtons(); });
-            }
-            else statusText.text = claimLine + $"  {(tgt == me ? "당신이" : room.LabelOf(tgt) + "이(가)")} 판단하고 있습니다…";
+            Crt.ShowAnswering(Human(tgt), Who(atk), Who(tgt), game.Claim.Value,
+                yes => net.Request(new NetEvent(NetOp.Answer, yes ? 1 : 0, MyId)));
 
-            TurnOutcome r = null; int said = -1;
+            TurnOutcome r = null;
             while (r == null)
             {
-                if (PumpForfeit()) yield break;
+                if (PumpForfeit()) { Crt.Close(); yield break; }
                 if (net.Inbox.Count > 0 && net.Inbox.Peek().Op == NetOp.Answer)
                 {
-                    var e = net.Inbox.Dequeue(); said = e.A;
+                    var e = net.Inbox.Dequeue();
                     r = game.Answer(e.A == 2 ? (bool?)null : e.A == 1);
                     break;
                 }
-                TakeButton()?.Invoke();
                 t -= Time.deltaTime;
-                timerText.text = Mathf.CeilToInt(Mathf.Max(0, t)).ToString();
+                Crt.SetTimer(t, true);
                 if (botAt > 0 && t <= botAt) { botAt = -1f; net.Request(new NetEvent(NetOp.Answer, Random.value < 0.5f ? 1 : 0, IdOf(tgt))); }
                 if (t <= 0 && !timeoutSent && net.IsAuthority) { timeoutSent = true; net.Request(new NetEvent(NetOp.Answer, 2)); }   // 기획 117번
                 yield return null;
             }
-            ClearButtons(); timerText.text = "";
 
-            string saidLine = r.TimedOut ? "시간이 다 되었습니다." : $"\"{(said == 1 ? "진실" : "거짓")}\"을 골랐습니다.";
-            statusText.text = $"{saidLine} 비밀 카드는 {KindName(game.SecretCard)} — 주장은 {(game.ClaimIsTrue ? "진실" : "거짓")}이었습니다. " +
-                              (r.ChallengeWon == true ? $"{Name(tgt)} 살아남았습니다." : $"{Name(tgt)} 틀렸습니다.");
+            // 판정: 녹색/붉은색 2초 → CRT 꺼짐
+            yield return Crt.ShowResult(r.ChallengeWon == true, game.SecretCard, game.ClaimIsTrue, Who(atk), Who(tgt), r.TimedOut);
+            statusText.text = r.ChallengeWon == true ? $"{Name(tgt)} 살아남았습니다." : $"{Name(tgt)} 틀렸습니다.";
             done(r);
         }
+
 
         // ── 방장과 연결이 끊겼을 때 ──
         void OnConnectionLost()
         {
             StopAllCoroutines();
+            if (crt) crt.Close();
             ClearButtons(); timerText.text = ""; secretText.text = "";
             statusText.text = "방장과의 연결이 끊겼습니다. 잠시 후 메인 메뉴로 돌아갑니다.";
             StartCoroutine(BackToMenu());
@@ -469,13 +508,13 @@ namespace DeadFlock.GameRoom
                 var back = GameObject.CreatePrimitive(PrimitiveType.Quad); back.name = "Back";
                 Destroy(back.GetComponent<Collider>());
                 back.transform.SetParent(root, false); back.transform.localPosition = new Vector3(0, 0.002f, 0);
-                back.transform.localEulerAngles = new Vector3(90, 0, 0); back.transform.localScale = new Vector3(0.17f, 0.25f, 1);
+                back.transform.localEulerAngles = new Vector3(90, 0, 0); back.transform.localScale = new Vector3(0.17f, 0.255f, 1);
                 back.GetComponent<Renderer>().sharedMaterial = cardBack;
 
                 var f = GameObject.CreatePrimitive(PrimitiveType.Quad); f.name = "Face";
                 Destroy(f.GetComponent<Collider>());
                 f.transform.SetParent(root, false); f.transform.localPosition = new Vector3(0, -0.002f, 0);
-                f.transform.localEulerAngles = new Vector3(-90, 0, 0); f.transform.localScale = new Vector3(0.17f, 0.25f, 1);
+                f.transform.localEulerAngles = new Vector3(-90, 0, 0); f.transform.localScale = new Vector3(0.17f, 0.255f, 1);
                 f.GetComponent<Renderer>().sharedMaterial = cardFace;
 
                 var label = new GameObject("Label").AddComponent<TextMesh>();
@@ -501,11 +540,14 @@ namespace DeadFlock.GameRoom
                 faceUp[i] = false;
                 var kind = game.Cards[i];
                 var face = c.Find("Face");
-                var mpb = new MaterialPropertyBlock(); mpb.SetColor("_BaseColor", KindColor(kind));
+                var mpb = new MaterialPropertyBlock();
+                if (faceTextures != null && (int)kind < faceTextures.Length && faceTextures[(int)kind]) { mpb.SetTexture("_BaseMap", faceTextures[(int)kind]); mpb.SetVector("_BaseMap_ST", new Vector4(-1, -1, 1, 1)); mpb.SetColor("_BaseColor", CardTint); }   // 뒤집혀 놓이는 면이라 그림을 180° 돌림
+                else mpb.SetColor("_BaseColor", KindColor(kind));   // 그림이 없을 때만 단색 + 글자
                 face.GetComponent<Renderer>().SetPropertyBlock(mpb);
                 var tm = c.GetComponentInChildren<TextMesh>(true);
                 tm.gameObject.SetActive(false);
-                tm.text = kind == CardKind.RareDanger ? "희귀\n위험" : KindName(kind);
+                bool hasArt = faceTextures != null && (int)kind < faceTextures.Length && faceTextures[(int)kind];
+                tm.text = hasArt ? "" : kind == CardKind.RareDanger ? "희귀\n위험" : KindName(kind);
                 tm.color = kind == CardKind.Safe ? new Color(0.1f, 0.09f, 0.08f) : new Color(0.95f, 0.9f, 0.85f);
             }
         }
@@ -551,13 +593,14 @@ namespace DeadFlock.GameRoom
 
         int hoveredCard = -1, zoomedCard = -1;
         Light zoomLight;
+        static readonly Color CardTint = new Color(0.42f, 0.42f, 0.42f);   // 머리 위 조명에 그림이 날아가지 않게 (재질 색과 같게)
 
         void ZoomLight(bool on)
         {
             if (!zoomLight)
             {
                 zoomLight = new GameObject("CardZoomLight").AddComponent<Light>();
-                zoomLight.type = LightType.Point; zoomLight.range = 1.0f; zoomLight.intensity = 0.22f;
+                zoomLight.type = LightType.Point; zoomLight.range = 1.0f; zoomLight.intensity = 0.5f;   // 카드 색을 0.42로 낮춘 만큼 보정
                 zoomLight.color = new Color(1f, 0.9f, 0.78f); zoomLight.shadows = LightShadows.None;
             }
             var cam = Camera.main.transform;
@@ -691,14 +734,34 @@ namespace DeadFlock.GameRoom
             secretText = MakeText(root, "Secret", new Vector2(0.5f, 0), new Vector2(0, 230), new Vector2(900, 70), 40, TextAnchor.MiddleCenter);
             secretText.color = new Color(1f, 0.85f, 0.5f);
 
-            var list = new GameObject("Players", typeof(RectTransform)).GetComponent<RectTransform>();
-            list.SetParent(root, false); list.anchorMin = list.anchorMax = list.pivot = new Vector2(0, 0); list.anchoredPosition = new Vector2(40, 40 + 4 * 44);
-            playerRows = new Text[4];
+            // 참가자 목록: 왼쪽 아래 어두운 철판 위에 [표식] 이름 [체력 병 5개] [자물쇠]
+            playerPanel = new GameObject("Players", typeof(RectTransform), typeof(Image), typeof(Outline)).GetComponent<RectTransform>();
+            playerPanel.SetParent(root, false); playerPanel.anchorMin = playerPanel.anchorMax = playerPanel.pivot = new Vector2(0, 0);
+            playerPanel.anchoredPosition = new Vector2(32, 32);
+            var pimg = playerPanel.GetComponent<Image>(); pimg.color = new Color(0.085f, 0.09f, 0.095f, 0.86f); pimg.raycastTarget = false;
+            var pol = playerPanel.GetComponent<Outline>(); pol.effectColor = new Color(0.32f, 0.31f, 0.29f, 0.8f); pol.effectDistance = new Vector2(2, -2);
+            rows = new HudRow[4];
             for (int i = 0; i < 4; i++)
             {
-                playerRows[i] = MakeText(list, "Row" + i, new Vector2(0, 1), new Vector2(0, -i * 44), new Vector2(560, 44), 28, TextAnchor.MiddleLeft);
-                ((RectTransform)playerRows[i].transform).pivot = new Vector2(0, 1);
+                var r = new HudRow();
+                r.root = new GameObject("Row" + i, typeof(RectTransform), typeof(CanvasGroup)).GetComponent<RectTransform>();
+                r.root.SetParent(playerPanel, false); r.root.anchorMin = r.root.anchorMax = r.root.pivot = new Vector2(0, 1);
+                r.root.anchoredPosition = new Vector2(0, -RowPad - i * RowH); r.root.sizeDelta = new Vector2(PanelW, RowH);
+                r.group = r.root.GetComponent<CanvasGroup>();
+                if (i > 0)
+                {
+                    var line = Icon(r.root, null, new Vector2(PanelW / 2f, 0), new Vector2(PanelW - 28, 1));
+                    line.color = new Color(0.3f, 0.29f, 0.27f, 0.5f);
+                }
+                r.mark = Icon(r.root, null, new Vector2(34, -RowH / 2f), new Vector2(36, 36));
+                r.name = MakeText(r.root, "Name", new Vector2(0, 1), new Vector2(62, -RowH / 2f + 18), new Vector2(190, 36), 26, TextAnchor.MiddleLeft);
+                r.name.horizontalOverflow = HorizontalWrapMode.Overflow;
+                r.hp = new RawImage[CardGame.StartHp];
+                for (int h = 0; h < r.hp.Length; h++) r.hp[h] = Icon(r.root, Hud(0), new Vector2(272 + h * 34, -RowH / 2f), new Vector2(34, 34));
+                r.veto = Icon(r.root, Hud(2), new Vector2(272 + r.hp.Length * 34 + 22, -RowH / 2f), new Vector2(32, 32));
+                rows[i] = r;
             }
+            playerPanel.gameObject.SetActive(false);
 
             buttonBar = new GameObject("Buttons", typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
             buttonBar.SetParent(root, false); buttonBar.anchorMin = buttonBar.anchorMax = new Vector2(0.5f, 0); buttonBar.pivot = new Vector2(0.5f, 0);
@@ -734,17 +797,62 @@ namespace DeadFlock.GameRoom
 
         void ClearButtons() { foreach (Transform c in buttonBar) Destroy(c.gameObject); pendingButton = null; }
 
+        const float PanelW = 500, RowH = 54, RowPad = 10;
+
+        class HudRow { public RectTransform root; public CanvasGroup group; public RawImage mark, veto; public RawImage[] hp; public Text name; }
+
+        Texture2D Hud(int i) => hudIcons != null && i < hudIcons.Length ? hudIcons[i] : null;
+
+        RawImage Icon(RectTransform parent, Texture tex, Vector2 center, Vector2 size)
+        {
+            var go = new GameObject("Icon", typeof(RectTransform), typeof(RawImage));
+            var rt = (RectTransform)go.transform; rt.SetParent(parent, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0, 1); rt.pivot = new Vector2(0.5f, 0.5f); rt.anchoredPosition = center; rt.sizeDelta = size;
+            var ri = go.GetComponent<RawImage>(); ri.texture = tex; ri.raycastTarget = false;
+            return ri;
+        }
+
+        void LateUpdate()
+        {
+            // 차례 화살표 깜빡임
+            if (rows == null || game == null) return;
+            for (int i = 0; i < rows.Length && i < game.Players.Count; i++)
+                if (rows[i].mark.enabled && rows[i].mark.texture == Hud(3))
+                    rows[i].mark.color = new Color(1, 1, 1, 0.65f + 0.35f * Mathf.Sin(Time.time * 4f));
+        }
+
         void RefreshRows()
         {
-            for (int i = 0; i < playerRows.Length; i++)
+            int n = game == null ? 0 : game.Players.Count;
+            playerPanel.gameObject.SetActive(n > 0);
+            playerPanel.sizeDelta = new Vector2(PanelW, RowPad * 2 + n * RowH);
+            var bone = new Color(0.9f, 0.87f, 0.8f);
+            for (int i = 0; i < rows.Length; i++)
             {
-                if (game == null || i >= game.Players.Count) { playerRows[i].text = ""; continue; }
+                var r = rows[i];
+                r.root.gameObject.SetActive(i < n);
+                if (i >= n) continue;
                 var p = game.Players[i];
-                string hearts = new string('■', p.Hp) + new string('□', CardGame.StartHp - p.Hp);
-                string role = !p.Alive ? "  탈락" : i == game.Attacker ? "  ◀ 차례" : i == game.Target ? "  ◀ 지목됨" : "";
-                string name = room.LabelOf(i) == "나" ? "나" : room.LabelOf(i) + (i == me ? " (나)" : "");
-                playerRows[i].text = $"{name,-10} {hearts}  거부권 {(p.VetoUsed ? 0 : 1)}{role}";
-                playerRows[i].color = !p.Alive ? new Color(0.45f, 0.42f, 0.4f) : i == game.Attacker ? new Color(1f, 0.82f, 0.5f) : new Color(0.92f, 0.9f, 0.86f);
+                bool turn = p.Alive && i == game.Attacker, targeted = p.Alive && i == game.Target && game.Phase != Phase.Targeting;
+
+                r.group.alpha = p.Alive ? 1f : 0.5f;
+                r.name.text = room.LabelOf(i) == "나" ? "나" : room.LabelOf(i) + (i == me ? " (나)" : "");
+                r.name.color = !p.Alive ? new Color(0.55f, 0.52f, 0.5f) : turn ? new Color(1f, 0.9f, 0.7f) : bone;
+
+                // 표식: 탈락 > 지목됨 > 차례 (없으면 숨김). 차례 화살표는 살짝 숨쉬듯 깜빡임
+                Texture2D m = !p.Alive ? Hud(5) : targeted ? Hud(4) : turn ? Hud(3) : null;
+                r.mark.texture = m; r.mark.enabled = m;
+                r.mark.rectTransform.sizeDelta = !p.Alive ? new Vector2(70, 70) : new Vector2(36, 36);   // X 그림은 여백이 커서 크게
+                r.mark.color = turn && !targeted ? new Color(1, 1, 1, 0.7f + 0.3f * Mathf.Sin(Time.time * 4f)) : Color.white;
+
+                for (int h = 0; h < r.hp.Length; h++)
+                {
+                    bool full = h < p.Hp;
+                    r.hp[h].texture = full ? Hud(0) : Hud(1);
+                    r.hp[h].color = full ? Color.white : new Color(0.75f, 0.75f, 0.75f, 0.65f);
+                }
+                // 거부권을 쓰면 자물쇠가 어둡고 흐려짐
+                r.veto.color = p.VetoUsed ? new Color(0.35f, 0.34f, 0.33f, 0.6f) : Color.white;
             }
         }
     }

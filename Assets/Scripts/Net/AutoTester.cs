@@ -48,8 +48,30 @@ namespace DeadFlock.Net
             catch (Exception e) { Debug.Log("[AUTO] 오류: " + e); }
         }
 
+        bool voteHooked;
+        float nextReadyCheck;
+
         void Update()
         {
+            // 재경기 투표가 열리면 찬성
+            if (!voteHooked && GameNet.Instance != null)
+            {
+                voteHooked = true;
+                GameNet.Instance.VoteEvent += e =>
+                {
+                    var me = RoomService.Instance.MyId;
+                    if (e.Op == NetOp.VoteStart && e.Who != me) { Debug.Log("[AUTO] 재경기 투표 찬성"); GameNet.Instance.RequestVote(me, true); }
+                    if (e.Op == NetOp.VoteResult) Debug.Log("[AUTO] 투표 결과: " + (e.A == 1 ? "통과" : "부결"));
+                };
+            }
+            // 대기실로 돌아오면 다시 준비
+            var rs = RoomService.Instance;
+            if (SceneManager.GetActiveScene().name == "Lobby" && rs.InRoom && Time.time > nextReadyCheck)
+            {
+                nextReadyCheck = Time.time + 3f;
+                if (!RoomService.IsReady(rs.Current.CurrentPlayer)) { Debug.Log("[AUTO] 다시 준비"); _ = rs.SetReady(true); }
+            }
+
             var ct = FindAnyObjectByType<CardTable>();
             if (!ct) return;
             ct.autoPlay = true;
