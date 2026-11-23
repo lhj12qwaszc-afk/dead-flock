@@ -54,3 +54,8 @@ desktop.ini
 
 # Blender backup files
 *.blend1
+
+# Character work backups (kept locally only)
+ArtSource/Characters/**/original/
+ArtSource/Characters/**/v1/
+ArtSource/Characters/**/before_head/
