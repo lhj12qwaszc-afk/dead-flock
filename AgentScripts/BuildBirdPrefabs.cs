@@ -10,7 +10,9 @@ using UnityEngine;
 public static class BuildBirdPrefabs
 {
     const float Scale = 1.5f;
-    const float SHOULDER_DROP = 22f;
+    const float SHOULDER_DROP = 14f;
+    const float ELBOW_OUT = 0.36f;   // 위팔이 바깥으로 벌어지는 정도
+    const float ELBOW_BACK = 0.12f;  // 위팔이 뒤로 가는 정도
     static readonly string[] Birds = { "Pigeon", "Crow", "Owl", "Seagull" };
 
     static GameObject Model(string bird, Transform parent)
@@ -97,11 +99,44 @@ public static class BuildBirdPrefabs
             // drop the shoulder (collarbone) a little so the deltoid follows the arm instead of sticking out
             var sh = up.parent;
             if (sh) sh.rotation = Quaternion.AngleAxis(SHOULDER_DROP * -s, root.forward) * sh.rotation;
-            var wrist = new Vector3(s * 0.33f, 0.79f, 0.10f);
-            TwoBone(up, lo, ha, wrist, up.position + new Vector3(s * 0.45f, -0.15f, -0.3f));
+            // upper arm hangs almost straight down beside the body, forearm lies forward along the armrest
+            float ua = Vector3.Distance(up.position, lo.position), fa = Vector3.Distance(lo.position, ha.position);
+            var elbowDir = new Vector3(s * ELBOW_OUT, -1f, ELBOW_BACK).normalized;
+            Aim(up, lo, up.position + elbowDir * ua);
+            var wrist = lo.position + new Vector3(s * 0.02f, -0.05f, 1f).normalized * fa;
+            Aim(lo, ha, wrist);
             // palm down, fingers forward
             var fwd = new Vector3(0, -0.15f, 1f).normalized;
-            ha.rotation = Quaternion.FromToRotation(ha.GetChild(0).position - ha.position, fwd) * ha.rotation;
+            var mid = B(s < 0 ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+            var tipRef = mid ? mid : ha.GetChild(0);
+            ha.rotation = Quaternion.FromToRotation(tipRef.position - ha.position, fwd) * ha.rotation;
+            // roll so the palm faces down and the thumb is on the inner side
+            var thumb = B(s < 0 ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal);
+            if (thumb)
+            {
+                var ax = (tipRef.position - ha.position).normalized;
+                var cur = Vector3.ProjectOnPlane(thumb.position - ha.position, ax);
+                var want = Vector3.ProjectOnPlane(new Vector3(-s, -0.6f, 0), ax);
+                ha.rotation = Quaternion.FromToRotation(cur, want) * ha.rotation;
+            }
+            // relaxed fingers curling over the armrest
+            var side = root.right;
+            foreach (var (p, m2, d) in s < 0
+                ? new[] { (HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal),
+                          (HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal),
+                          (HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal),
+                          (HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal) }
+                : new[] { (HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal),
+                          (HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal),
+                          (HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal),
+                          (HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal) })
+            {
+                foreach (var (bb, ang) in new[] { (p, 18f), (m2, 28f), (d, 18f) })
+                {
+                    var t = B(bb); if (!t) continue;
+                    t.rotation = Quaternion.AngleAxis(ang, side) * t.rotation;
+                }
+            }
         }
 
         AddNumber(anim, model.transform);

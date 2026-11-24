@@ -40,7 +40,7 @@ public static class PreviewSeated
             ("seat_side", new Vector3(4.5f, 1.3f, 2.2f), new Vector3(0.5f, 0.75f, 0), 1600, 600),
             ("seat_close", new Vector3(0.45f, 1.08f, 0.75f), new Vector3(0.48f, 1.02f, 0), 800, 800),
             ("shoulder", new Vector3(0.55f, 1.25f, 1.25f), new Vector3(0.55f, 1.0f, 0), 800, 600),
-            ("shoulder_q", new Vector3(0.78f, 1.22f, 0.55f), new Vector3(0.74f, 1.08f, 0), 800, 600),
+            ("shoulder_q", new Vector3(1.05f, 1.15f, 0.55f), new Vector3(0.82f, 0.8f, 0.1f), 800, 600),
             ("walk", new Vector3(0, 1.1f, 2.2f), new Vector3(0, 0.85f, -3f), 1600, 600) })
         {
             cgo.transform.position = pos; cgo.transform.LookAt(look);
