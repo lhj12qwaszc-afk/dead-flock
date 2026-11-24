@@ -135,7 +135,11 @@ namespace DeadFlock.GameRoom
             var bird = room.BirdAt(victim);
             dead.Add(victim);
             if (victimIsMe) StartCoroutine(FirstPerson(card == CardKind.Special ? 7f : card == CardKind.RareDanger ? 4f : 2.4f));
-            if (bird) { var idle = bird.GetComponent<PlaceholderIdle>(); if (idle) idle.enabled = false; }   // 숨 쉬기·고개 기울이기 멈춤
+            if (bird)   // 숨 쉬기·고개 기울이기 멈춤
+            {
+                var idle = bird.GetComponent<PlaceholderIdle>(); if (idle) idle.enabled = false;
+                var idle2 = bird.GetComponent<BirdIdle>(); if (idle2) idle2.enabled = false;
+            }
 
             // 생존자(와 이미 탈락해 관전 중인 사람)는 모두 같은 CCTV 화면으로 피해자를 지켜본다. 피해자 본인은 1인칭.
             bool watch = !victimIsMe;
@@ -166,9 +170,18 @@ namespace DeadFlock.GameRoom
         {
             public Transform root, torso, head;
             public Vector3 torsoPos; public Quaternion torsoRot, headRot;
+            bool bones;   // 진짜 캐릭터: 사람형 뼈(척추·머리)를 캐릭터 기준 축으로 돌린다
             public Body(GameObject bird)
             {
-                root = bird.transform; torso = root.Find("Torso"); head = torso ? torso.Find("HeadPivot") : null;
+                root = bird.transform;
+                var anim = bird.GetComponentInChildren<Animator>();
+                if (anim && anim.isHuman)
+                {
+                    bones = true;
+                    torso = anim.GetBoneTransform(HumanBodyBones.Spine);
+                    head = anim.GetBoneTransform(HumanBodyBones.Head);
+                }
+                else { torso = root.Find("Torso"); head = torso ? torso.Find("HeadPivot") : null; }
                 if (torso) { torsoPos = torso.localPosition; torsoRot = torso.localRotation; }
                 if (head) headRot = head.localRotation;
             }
@@ -176,6 +189,19 @@ namespace DeadFlock.GameRoom
             public void Pose(float fwd, float side, Vector3 headEuler, Vector3 jitter = default)
             {
                 if (!torso) return;
+                if (bones)
+                {
+                    torso.localRotation = torsoRot;
+                    torso.rotation = Quaternion.AngleAxis(fwd, root.right) * Quaternion.AngleAxis(-side, root.forward) * torso.rotation;
+                    torso.localPosition = torsoPos + torso.parent.InverseTransformVector(jitter);
+                    if (head)
+                    {
+                        head.localRotation = headRot;
+                        var r = root.rotation;
+                        head.rotation = r * Quaternion.Euler(headEuler) * Quaternion.Inverse(r) * head.rotation;
+                    }
+                    return;
+                }
                 var q = Quaternion.Euler(fwd, 0, -side);
                 torso.localRotation = q * torsoRot;
                 torso.localPosition = Hip + q * (torsoPos - Hip) + jitter;
