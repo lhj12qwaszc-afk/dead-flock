@@ -186,8 +186,8 @@ public static class BuildGameRoom
 
         // Round steel table on a heavy pedestal
         var table = Group("Table");
-        Prim(PrimitiveType.Cylinder, "Top", table, new Vector3(0, 0.79f, 0), new Vector3(1.9f, 0.04f, 1.9f), tableTop);
-        Prim(PrimitiveType.Cylinder, "Rim", table, new Vector3(0, 0.755f, 0), new Vector3(1.95f, 0.03f, 1.95f), dark);
+        Prim(PrimitiveType.Cylinder, "Top", table, new Vector3(0, 0.79f, 0), new Vector3(1.5f, 0.04f, 1.5f), tableTop);
+        Prim(PrimitiveType.Cylinder, "Rim", table, new Vector3(0, 0.755f, 0), new Vector3(1.55f, 0.03f, 1.55f), dark);
         Prim(PrimitiveType.Cylinder, "Ring", table, new Vector3(0, 0.812f, 0), new Vector3(0.9f, 0.002f, 0.9f), dark); // worn centre ring where cards go
         Prim(PrimitiveType.Cylinder, "Pedestal", table, new Vector3(0, 0.39f, 0), new Vector3(0.36f, 0.36f, 0.36f), dark);
         Prim(PrimitiveType.Cylinder, "Base", table, new Vector3(0, 0.03f, 0), new Vector3(1.0f, 0.03f, 1.0f), rust);
@@ -196,7 +196,7 @@ public static class BuildGameRoom
             float a = i * Mathf.PI / 3f;
             Prim(PrimitiveType.Cylinder, "BaseBolt", table, new Vector3(Mathf.Sin(a) * 0.42f, 0.065f, Mathf.Cos(a) * 0.42f), new Vector3(0.05f, 0.012f, 0.05f), steel);
         }
-        Prim(PrimitiveType.Quad, "TableStain", table, new Vector3(0.35f, 0.8125f, -0.25f), new Vector3(0.35f, 0.3f, 1f), blood, new Vector3(90, 60, 0));
+        Prim(PrimitiveType.Quad, "TableStain", table, new Vector3(0.28f, 0.8125f, -0.2f), new Vector3(0.3f, 0.26f, 1f), blood, new Vector3(90, 60, 0));
 
         // Seats (chairs + players are placed at runtime by GameRoomController)
         var seats = Group("Seats");

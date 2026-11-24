@@ -1882,7 +1882,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0.755, z: 0}
-  m_LocalScale: {x: 1.95, y: 0.03, z: 1.95}
+  m_LocalScale: {x: 1.55, y: 0.03, z: 1.55}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1308611955}
@@ -3370,7 +3370,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0.79, z: 0}
-  m_LocalScale: {x: 1.9, y: 0.04, z: 1.9}
+  m_LocalScale: {x: 1.5, y: 0.04, z: 1.5}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1308611955}
@@ -4390,7 +4390,7 @@ MonoBehaviour:
   - {fileID: 8909549630752792131, guid: 34d2776f27ec52b47b6c145c25048b90, type: 3}
   - {fileID: 3549933772700215285, guid: 512544d79bf2aa343a87268b04889ee4, type: 3}
   playerCamera: {fileID: 1875337903}
-  seatRadius: 1.45
+  seatRadius: 1.2
   eyeHeight: 1.3
   sfxGroup: {fileID: 6781131843226110795, guid: 52df6bc0b302349499a9b418fdb4da89, type: 2}
   lookYaw: 55
@@ -4620,8 +4620,8 @@ Transform:
   m_GameObject: {fileID: 1500408031}
   serializedVersion: 2
   m_LocalRotation: {x: 0.61237246, y: 0.3535534, z: -0.3535534, w: 0.61237246}
-  m_LocalPosition: {x: 0.35, y: 0.8125, z: -0.25}
-  m_LocalScale: {x: 0.35, y: 0.3, z: 1}
+  m_LocalPosition: {x: 0.28, y: 0.8125, z: -0.2}
+  m_LocalScale: {x: 0.3, y: 0.26, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1308611955}

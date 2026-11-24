@@ -55,14 +55,14 @@ public static class BuildBirdPrefabs
         var chest = anim.GetBoneTransform(HumanBodyBones.Chest) ?? anim.GetBoneTransform(HumanBodyBones.Spine);
         var txt = new GameObject("Number", typeof(TextMesh));
         // chest patch in the model (Blender coords x=0.063 left, z=0.71 up, y=-0.088 front) -> Unity local (-x, z, -y)
-        var world = modelRoot.TransformPoint(new Vector3(-0.0645f, 0.7085f, 0.092f));
+        var world = modelRoot.TransformPoint(new Vector3(-0.0645f, 0.7085f, 0.0895f));
         txt.transform.SetParent(chest, true);
         txt.transform.position = world;
         txt.transform.rotation = Quaternion.LookRotation(-modelRoot.forward, modelRoot.up);
         txt.transform.localScale = Vector3.one * (1f / chest.lossyScale.x) * 1f;
         var tm = txt.GetComponent<TextMesh>();
         tm.text = "A-000"; tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center;
-        tm.fontSize = 64; tm.characterSize = 0.0031f; tm.color = new Color(0.015f, 0.01f, 0.008f); tm.fontStyle = FontStyle.Bold;
+        tm.fontSize = 64; tm.characterSize = 0.0045f; tm.color = new Color(0.015f, 0.01f, 0.008f); tm.fontStyle = FontStyle.Bold;
         tm.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         txt.GetComponent<MeshRenderer>().sharedMaterial = tm.font.material;
         return txt.transform;
