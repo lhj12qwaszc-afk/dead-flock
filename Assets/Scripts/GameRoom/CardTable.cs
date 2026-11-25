@@ -66,6 +66,7 @@ namespace DeadFlock.GameRoom
         // 그래서 내 행동도, 다른 사람 행동도, 오프라인 컴퓨터 행동도 같은 길로 들어온다.
 
         GameNet net;
+        HostVoice voice;
         bool aborted;            // 누가 나가서 이번 턴이 취소됨
         string MyId => room.Order[me];
 
@@ -79,11 +80,12 @@ namespace DeadFlock.GameRoom
             yield return new WaitForSeconds(1.6f);       // 벨트가 잠길 때까지
 
             me = room.MySeat;
+            voice = HostVoice.Create(gameObject, room.SfxGroup);
             net = GameNet.Instance;
             net.ConnectionLost += OnConnectionLost;
             net.BeginMatch(room.Order, MyId);
 
-            Say("진행자", net.Online ? "모든 분이 자리에 앉으실 때까지 잠시 기다려 주세요." : "게임을 시작하겠습니다.");
+            Say("진행자", net.Online ? "모든 분이 자리에 앉으실 때까지 잠시 기다려 주세요." : "게임을 시작하겠습니다.", net.Online ? HostVoice.Wait : null);
             NetEvent start = default;
             while (true)
             {
@@ -93,7 +95,7 @@ namespace DeadFlock.GameRoom
             game = new CardGame(room.Order, start.A);
             game.BeginTurn();
             SpawnCards();
-            Say("진행자", "게임을 시작하겠습니다. 차례가 된 분은 카드 세 장을 보고 한 분을 지목해 주세요.");
+            Say("진행자", "게임을 시작하겠습니다. 차례가 된 분은 카드 세 장을 보고 한 분을 지목해 주세요.", HostVoice.Start_);
             yield return new WaitForSeconds(2.5f);
 
             while (game.Phase != Phase.GameOver)
@@ -110,7 +112,7 @@ namespace DeadFlock.GameRoom
             RefreshRows();
             ClearButtons(); timerText.text = "";
             statusText.text = w == me ? "당신이 최후의 생존자입니다." : $"최후의 생존자: {room.LabelOf(w)}";
-            Say("진행자", w == me ? "축하드립니다. 당신이 최후의 생존자입니다." : $"수고 많으셨습니다. 최후의 생존자는 {room.LabelOf(w)}입니다.");
+            Say("진행자", w == me ? "축하드립니다. 당신이 최후의 생존자입니다." : $"수고 많으셨습니다. 최후의 생존자는 {room.LabelOf(w)}입니다.", w == me ? HostVoice.WinMe : HostVoice.WinOther);
             yield return new WaitForSeconds(2f);
 
             // 기획 80·81번: 생존자만 벨트가 풀리고, 모두의 화면이 생존자를 비추는 CCTV로 바뀐다
@@ -200,6 +202,7 @@ namespace DeadFlock.GameRoom
             if (Human(atk))
             {
                 statusText.text = "당신의 차례입니다. 카드를 확인하고 지목할 상대를 클릭하세요.";
+                voice?.Play(HostVoice.YourTurn);
                 clickedSeat = -1;
                 while (!(clickedSeat >= 0 && game.CanTarget(clickedSeat)))
                 {
@@ -228,6 +231,7 @@ namespace DeadFlock.GameRoom
                 // 카드 고르기 화면 (기획 98~102번):
                 // 테이블의 카드 클릭 → 눈앞으로 크게 확대 → '확정 / 취소' → 확정하면 천천히 뒤집히며 더 커짐
                 bool refused = false;
+                voice?.Play(HostVoice.Targeted);
                 while (true)
                 {
                     statusText.text = $"{room.LabelOf(atk)}이(가) 당신을 지목했습니다. 카드 한 장을 고르세요.";
@@ -286,6 +290,7 @@ namespace DeadFlock.GameRoom
             if (o.Refused)
             {
                 statusText.text = $"{Name(tgt)} 선택을 거부했습니다. 체력 1칸이 줄어듭니다.";
+                voice?.Play(HostVoice.Refuse);
                 room.PlayClank();
             }
             else
@@ -305,6 +310,7 @@ namespace DeadFlock.GameRoom
                     else { Flip(idx, true, 1.4f); yield return new WaitForSeconds(1.5f); }
                 }
                 statusText.text = ResultLine(tgt, o);
+                voice?.Play(o.Card == CardKind.Safe ? HostVoice.Safe : o.Card == CardKind.Danger ? HostVoice.Danger : o.Card == CardKind.RareDanger ? HostVoice.Rare : null);
                 if (o.Card == CardKind.Danger) room.PlayClank();
                 if (o.Card == CardKind.RareDanger) { room.PlayClank(); yield return new WaitForSeconds(0.25f); room.PlayClank(); }
                 if (zoomedCard == idx)
@@ -334,10 +340,12 @@ namespace DeadFlock.GameRoom
             {
                 Record(tgt, o.Refused ? "선택 거부" : o.Card == CardKind.Special ? "특수 카드" : o.Card == CardKind.RareDanger ? "희귀 위험 카드" : "위험 카드");
                 statusText.text = tgt == me ? "" : $"{room.LabelOf(tgt)} 탈락.";
+                if (tgt != me) voice?.Play(HostVoice.Out);
                 ClearButtons(); timerText.text = "";
                 if (exec) yield return exec.Execute(tgt, o.Card, tgt == me);
                 else { yield return new WaitForSeconds(o.ExecutionSeconds); var bird = room.BirdAt(tgt); if (bird) bird.SetActive(false); }
                 statusText.text = tgt == me ? "당신은 탈락했습니다. 남은 게임을 지켜봅니다." : "";
+                if (tgt == me) voice?.Play(HostVoice.MeOut);
                 yield return new WaitForSeconds(0.8f);
             }
         }
@@ -360,7 +368,7 @@ namespace DeadFlock.GameRoom
 
         IEnumerator Challenge(int atk, int tgt, Action<TurnOutcome> done)
         {
-            Say("진행자", "특수 카드입니다. 마지막 기회를 드리겠습니다.");
+            Say("진행자", "특수 카드입니다. 마지막 기회를 드리겠습니다.", HostVoice.Special);
             yield return new WaitForSeconds(1.6f);
             statusText.text = "";
             yield return Crt.Open();
@@ -427,6 +435,7 @@ namespace DeadFlock.GameRoom
             // 판정: 녹색/붉은색 2초 → CRT 꺼짐
             yield return Crt.ShowResult(r.ChallengeWon == true, game.SecretCard, game.ClaimIsTrue, Who(atk), Who(tgt), r.TimedOut);
             statusText.text = r.ChallengeWon == true ? $"{Name(tgt)} 살아남았습니다." : $"{Name(tgt)} 틀렸습니다.";
+            voice?.Play(r.ChallengeWon == true ? HostVoice.Survive : HostVoice.Wrong);
             done(r);
         }
 
@@ -479,7 +488,7 @@ namespace DeadFlock.GameRoom
             _ => new Color(0.22f, 0.08f, 0.3f)
         };
 
-        void Say(string who, string line) => statusText.text = $"[{who}] {line}";
+        void Say(string who, string line, string voiceKey = null) { statusText.text = $"[{who}] {line}"; voice?.Play(voiceKey); }
 
         // ───────────────────────── 카드 3D ─────────────────────────
 
