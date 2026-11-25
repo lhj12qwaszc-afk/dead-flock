@@ -24,6 +24,7 @@ namespace DeadFlock.GameRoom
         Light ir;                 // 적외선 조명 흉내: 암전 중에도 형체가 희미하게 보이도록 (CCTV를 보는 사람 화면에만)
         Canvas hiddenUi;
         Vector3 savedPos; Quaternion savedRot; float savedFov;
+        bool shownMine;   // CCTV 동안만 잠깐 보여 준 내 몸
         Vector3 camFrom, camTo, lookAt;
         float t0, clockStart;
         public bool Active { get; private set; }
@@ -77,6 +78,10 @@ namespace DeadFlock.GameRoom
             var cam = room.PlayerCamera;
             savedPos = cam.transform.position; savedRot = cam.transform.rotation; savedFov = cam.fieldOfView;
             room.LookLocked = true;
+            // 1인칭이라 평소엔 없는 내 몸을 CCTV 화면에서는 보이게 (살아 있을 때만)
+            var ed = FindAnyObjectByType<ExecutionDirector>();
+            shownMine = !(ed && ed.IsDead(room.MySeat));
+            if (shownMine) room.SetMyBodyVisible(true);
 
             // 피해자 맞은편 천장 구석 (살짝 옆으로 비껴서) → 피해자 상반신을 내려다봄
             var dir = new Vector3(victimSeat.position.x, 0, victimSeat.position.z).normalized;
@@ -103,6 +108,7 @@ namespace DeadFlock.GameRoom
             if (hiddenUi) hiddenUi.enabled = true;
             var cam = room.PlayerCamera;
             cam.transform.SetPositionAndRotation(savedPos, savedRot); cam.fieldOfView = savedFov;
+            if (shownMine) { room.SetMyBodyVisible(false); shownMine = false; }
             room.LookLocked = false;
         }
 

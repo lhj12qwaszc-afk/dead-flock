@@ -55,11 +55,18 @@ namespace DeadFlock.GameRoom
         /// <summary>게임이 끝나 CCTV로 내 자리를 비출 때, 1인칭이라 없던 내 몸을 앉혀 둔다.</summary>
         public void ShowMyBody()
         {
-            if (birds[MySeat]) return;
-            var b = Instantiate(birdPrefabs[MySeat % birdPrefabs.Length], seatsRoot.GetChild(MySeat));
+            if (birds[MySeat]) { birds[MySeat].SetActive(true); return; }
+            var b = Instantiate(birdPrefabs[BirdIndex(FindAnyObjectByType<RoomService>(), MySeat) % birdPrefabs.Length], seatsRoot.GetChild(MySeat));
             b.name = "Player_" + (MySeat + 1);
             var num = b.GetComponentInChildren<TextMesh>(true); if (num) num.text = labels[MySeat];
             birds[MySeat] = b;
+        }
+
+        /// <summary>CCTV로 다른 사람 처형을 볼 때만 내 몸을 잠깐 보이고, 내 자리 시점으로 돌아오면 다시 숨긴다.</summary>
+        public void SetMyBodyVisible(bool on)
+        {
+            if (on) ShowMyBody();
+            else if (birds[MySeat]) birds[MySeat].SetActive(false);
         }
 
         /// <summary>탈락 후 관전: 카메라를 옮기고 그 자리에서 둘러보기.</summary>
@@ -118,7 +125,7 @@ namespace DeadFlock.GameRoom
                 hit.center = new Vector3(0, 0.85f, 0.05f); hit.size = new Vector3(0.75f, 1.7f, 0.75f);
 
                 if (i == MySeat) { birds.Add(null); continue; } // 내 몸은 1인칭이라 그리지 않음
-                var bird = Instantiate(birdPrefabs[i % birdPrefabs.Length], seat);
+                var bird = Instantiate(birdPrefabs[BirdIndex(room, i) % birdPrefabs.Length], seat);
                 bird.name = "Player_" + (i + 1);
                 var num = bird.GetComponentInChildren<TextMesh>(true);
                 if (num) num.text = labels[i];
@@ -130,6 +137,23 @@ namespace DeadFlock.GameRoom
             var look = Quaternion.LookRotation((new Vector3(0, 0.85f, 0) - eye).normalized);
             baseRot = look;
             StartCoroutine(SitDown(mine, eye, look));
+        }
+
+        // 자리 i 의 새: 온라인이면 대기실에서 고른(배정된) 새, 시험용이면 내가 고른 새를 내 자리에 두고 나머지를 차례로
+        int BirdIndex(RoomService room, int i)
+        {
+            if (room != null && room.InRoom)
+            {
+                var sb = room.SeatBirds;
+                if (sb.Count == SeatCount) return sb[i];
+                return i;
+            }
+            int mine = RoomService.OfflineBird;
+            if (mine < 0) return i;
+            if (i == MySeat) return mine;
+            var rest = Enumerable.Range(0, RoomService.BirdNames.Length).Where(b => b != mine).ToList();
+            int k = (i - MySeat + SeatCount) % SeatCount - 1;
+            return rest[k % rest.Count];
         }
 
         static string NumberFor(RoomService room, string id, int i)

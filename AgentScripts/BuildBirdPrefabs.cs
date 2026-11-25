@@ -50,21 +50,98 @@ public static class BuildBirdPrefabs
         Aim(mid, end, root + n * d);
     }
 
+    // 이름표 천은 어깨·팔 뼈 영향까지 받아서 앉은 자세에서 비스듬히 돌아가 버린다.
+    // 천 전체를 가슴 뼈 하나에만 붙여(복사한 메시) 가슴과 함께 반듯하게 움직이게 한다 → 가슴 뼈에 붙은 번호와도 따로 놀지 않음.
+    static void RigidPatch(Transform chest, Transform modelRoot)
+    {
+        foreach (var smr in modelRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!smr.name.Contains("Patch") || !smr.sharedMesh) continue;
+            int ci = System.Array.IndexOf(smr.bones, chest);
+            if (ci < 0) { Debug.LogWarning("[Patch] chest bone not in " + smr.name); continue; }
+            string path = $"Assets/Characters/Models/{smr.sharedMesh.name.Replace("_Rigid", "")}_Rigid.asset";
+            var src = smr.sharedMesh.name.EndsWith("_Rigid") ? smr.sharedMesh : smr.sharedMesh;
+            var mesh = Object.Instantiate(src);
+            mesh.name = src.name.EndsWith("_Rigid") ? src.name : src.name + "_Rigid";
+            var bw = new BoneWeight[mesh.vertexCount];
+            for (int i = 0; i < bw.Length; i++) bw[i] = new BoneWeight { boneIndex0 = ci, weight0 = 1f };
+            mesh.boneWeights = bw;
+            // 앉은 자세에서 팔 쪽 옷이 부풀어 천 바깥쪽을 덮지 않게, 천을 면 방향으로 4mm 띄운다 (메시 단위로 환산)
+            float worldW = 0.129f, meshW = Mathf.Max(mesh.bounds.size.x, Mathf.Max(mesh.bounds.size.y, mesh.bounds.size.z));
+            float push = meshW > 0 ? 0.004f * meshW / worldW : 0f;
+            var vtx = mesh.vertices; var nrm = mesh.normals;
+            for (int i = 0; i < vtx.Length; i++) vtx[i] += nrm[i] * push;
+            mesh.vertices = vtx; mesh.RecalculateBounds();
+            var old = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (old) { EditorUtility.CopySerialized(mesh, old); Object.DestroyImmediate(mesh); mesh = old; }
+            else AssetDatabase.CreateAsset(mesh, path);
+            smr.sharedMesh = mesh;
+        }
+    }
+
     static Transform AddNumber(Animator anim, Transform modelRoot)
     {
         var chest = anim.GetBoneTransform(HumanBodyBones.Chest) ?? anim.GetBoneTransform(HumanBodyBones.Spine);
+        RigidPatch(chest, modelRoot);
         var txt = new GameObject("Number", typeof(TextMesh));
         // chest patch in the model (Blender coords x=0.063 left, z=0.71 up, y=-0.088 front) -> Unity local (-x, z, -y)
         var world = modelRoot.TransformPoint(new Vector3(-0.0645f, 0.7085f, 0.0895f));
+        var fwd = modelRoot.forward;
+        // 이름표 천의 실제 모양(지금 자세 그대로)을 구해 글자를 천 한가운데, 천 표면에 바짝 붙이고, 천 폭의 75%에 맞춘다
+        float patchW = 0f; Vector3 patchN = fwd;
+        foreach (var smr in modelRoot.GetComponentsInChildren<SkinnedMeshRenderer>())
+        {
+            if (!smr.name.Contains("Patch")) continue;
+            var baked = new Mesh(); smr.BakeMesh(baked, true);
+            var vs = baked.vertices; if (vs.Length == 0) continue;
+            // 천 꼭짓점 전체에 평면을 맞춘다 (가장 넓게 퍼진 두 방향 = 천의 가로·세로, 그에 수직 = 천이 향한 방향)
+            var pts = new Vector3[vs.Length]; Vector3 avg = Vector3.zero;
+            for (int vi = 0; vi < vs.Length; vi++) { pts[vi] = smr.transform.TransformPoint(vs[vi]); avg += pts[vi]; }
+            avg /= vs.Length;
+            float xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
+            foreach (var p in pts) { var d = p - avg; xx += d.x * d.x; xy += d.x * d.y; xz += d.x * d.z; yy += d.y * d.y; yz += d.y * d.z; zz += d.z * d.z; }
+            Vector3 Mul(Vector3 v) => new Vector3(xx * v.x + xy * v.y + xz * v.z, xy * v.x + yy * v.y + yz * v.z, xz * v.x + yz * v.y + zz * v.z);
+            var a1 = Vector3.Cross(modelRoot.up, fwd).normalized;              // 가로 방향부터 시작
+            for (int it = 0; it < 50; it++) a1 = Mul(a1).normalized;
+            var a2 = Vector3.ProjectOnPlane(modelRoot.up, a1).normalized;       // 세로 방향
+            for (int it = 0; it < 50; it++) { a2 = Vector3.ProjectOnPlane(Mul(a2), a1).normalized; }
+            patchN = Vector3.Cross(a1, a2).normalized;
+            if (Vector3.Dot(patchN, fwd) < 0) patchN = -patchN;
+            // 천 평면 안에서의 가로·세로 범위와, 천 앞면(가장 앞으로 나온 곳)
+            float min1 = 1e9f, max1 = -1e9f, min2 = 1e9f, max2 = -1e9f, maxN = -1e9f;
+            foreach (var p in pts)
+            {
+                var d = p - avg;
+                float s1 = Vector3.Dot(d, a1), s2 = Vector3.Dot(d, a2), sn = Vector3.Dot(d, patchN);
+                min1 = Mathf.Min(min1, s1); max1 = Mathf.Max(max1, s1); min2 = Mathf.Min(min2, s2); max2 = Mathf.Max(max2, s2);
+                if (Mathf.Abs(s1) < 0.02f && Mathf.Abs(s2) < 0.015f) maxN = Mathf.Max(maxN, sn);   // 한가운데 근처의 앞면
+            }
+            if (maxN < -1e8f) maxN = 0f;
+            world = avg + a1 * ((min1 + max1) * 0.5f) + a2 * ((min2 + max2) * 0.5f) + patchN * (maxN + 0.001f);   // 천 앞면에서 1mm
+            // 팔 쪽 가장자리는 앉은 자세에서 옷 주름에 살짝 덮이므로, 글자를 몸 가운데(지퍼) 쪽으로 1cm 옮긴다
+            var toCenter = Vector3.ProjectOnPlane(modelRoot.position - world, modelRoot.up); toCenter = Vector3.Project(toCenter, a1).normalized;
+            world += toCenter * 0.01f;
+            patchW = max1 - min1;
+            Object.DestroyImmediate(baked);
+        }
         txt.transform.SetParent(chest, true);
         txt.transform.position = world;
-        txt.transform.rotation = Quaternion.LookRotation(-modelRoot.forward, modelRoot.up);
+        txt.transform.rotation = Quaternion.LookRotation(-patchN, Vector3.ProjectOnPlane(modelRoot.up, patchN));
         txt.transform.localScale = Vector3.one * (1f / chest.lossyScale.x) * 1f;
         var tm = txt.GetComponent<TextMesh>();
         tm.text = "A-000"; tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center;
-        tm.fontSize = 64; tm.characterSize = 0.0045f; tm.color = new Color(0.015f, 0.01f, 0.008f); tm.fontStyle = FontStyle.Bold;
+        // 조명을 받지 않는 글자라서 흰색이면 혼자 빛나 보인다 → 천 위 페인트처럼 차분한 회백색
+        tm.fontSize = 128; tm.characterSize = 0.0021f; tm.color = new Color(0.58f, 0.58f, 0.55f); tm.fontStyle = FontStyle.Bold;
         tm.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        txt.GetComponent<MeshRenderer>().sharedMaterial = tm.font.material;
+        var mr = txt.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = tm.font.material;
+        txt.AddComponent<WorldText>();   // 몸·벽 너머로 비치지 않게 (깊이 비교 되돌리기)
+        if (patchW > 0f)
+        {
+            float textW = mr.bounds.size.magnitude > 0 ? Vector3.Scale(mr.bounds.size, new Vector3(Mathf.Abs(Vector3.Cross(modelRoot.up, fwd).normalized.x), 0, Mathf.Abs(Vector3.Cross(modelRoot.up, fwd).normalized.z))).magnitude : 0f;
+            if (textW > patchW * 0.62f) tm.characterSize *= patchW * 0.62f / textW;   // 넘칠 때만 줄임 (사용자가 정한 크기 유지)
+            Debug.Log($"[Number] patch {patchW * 100f:F1}cm text {textW * 100f:F1}cm -> size {tm.characterSize:F5}");
+        }
         return txt.transform;
     }
 

@@ -25,7 +25,12 @@ namespace DeadFlock.Net
         static string ServerPin(string pin) => string.IsNullOrEmpty(pin) ? null : "dfroom-" + pin;
         public static bool IsValidPin(string pin) => pin != null && pin.Length == PinLength && System.Text.RegularExpressions.Regex.IsMatch(pin, "^[0-9]+$");
         const string SessionType = "deadflock-room";
-        const string KeyNumber = "num", KeyReady = "ready", KeyState = "state", KeyPin = "pin", KeyLock = "lock", KeySeats = "seats";
+        const string KeyNumber = "num", KeyReady = "ready", KeyState = "state", KeyPin = "pin", KeyLock = "lock", KeySeats = "seats", KeyBird = "bird", KeyBirds = "birds";
+
+        // 고를 수 있는 새 (게임 방 birdPrefabs 순서와 같음)
+        public static readonly string[] BirdNames = { "비둘기", "까마귀", "올빼미", "갈매기" };
+        // 방 없이 시험할 때 고른 새 (-1 = 안 고름)
+        public static int OfflineBird = -1;
 
         static RoomService instance;
         public static RoomService Instance
@@ -252,6 +257,7 @@ namespace DeadFlock.Net
             // 기획 74번: 매 게임 랜덤 좌석. 플레이어 순서를 섞어 좌석 순서로 저장한다.
             var ids = h.Players.Select(p => p.Id).OrderBy(_ => UnityEngine.Random.value).ToList();
             h.SetProperty(KeySeats, new SessionProperty(string.Join(",", ids)));
+            h.SetProperty(KeyBirds, new SessionProperty(string.Join(",", AssignBirds(ids))));
             h.SetProperty(KeyState, new SessionProperty("start"));
             await h.SavePropertiesAsync();
         }
@@ -266,6 +272,7 @@ namespace DeadFlock.Net
             var h = Current.AsHost();
             h.SetProperty(KeyState, new SessionProperty("wait"));
             h.SetProperty(KeySeats, new SessionProperty(""));
+            h.SetProperty(KeyBirds, new SessionProperty(""));
             h.IsLocked = ManualLocked || h.PlayerCount >= Capacity;
             try { await h.SavePropertiesAsync(); } catch (Exception e) { Debug.LogWarning(e.Message); }
         }
@@ -291,12 +298,66 @@ namespace DeadFlock.Net
         public bool IsHostPlayer(IReadOnlyPlayer p) => Current != null && p.Id == Current.Host;
         public bool AllReady => Current != null && Current.Players.All(IsReady);
 
+        // ---------- 새 고르기 (먼저 고른 사람 우선) ----------
+        // 플레이어 값 "bird" = "번호|고른 시각(ms)". 같은 새를 동시에 고르면 시각이 빠른 쪽이 가진다.
+
+        public static int BirdOf(IReadOnlyPlayer p)
+        {
+            if (p.Properties.TryGetValue(KeyBird, out var v) && !string.IsNullOrEmpty(v.Value) && int.TryParse(v.Value.Split('|')[0], out var b)) return b;
+            return -1;
+        }
+        static long BirdTime(IReadOnlyPlayer p)
+        {
+            if (p.Properties.TryGetValue(KeyBird, out var v) && v.Value != null)
+            { var parts = v.Value.Split('|'); if (parts.Length > 1 && long.TryParse(parts[1], out var t)) return t; }
+            return long.MaxValue;
+        }
+
+        /// <summary>이 새를 가진 사람의 ID (없으면 null).</summary>
+        public string BirdOwner(int bird) => Players.Where(p => BirdOf(p) == bird).OrderBy(BirdTime).Select(p => p.Id).FirstOrDefault();
+
+        /// <summary>새를 고른다 (-1 = 고르기 취소). 다른 사람이 이미 가진 새면 false.</summary>
+        public async Task<bool> SetBird(int bird)
+        {
+            if (Current == null) return false;
+            var owner = bird >= 0 ? BirdOwner(bird) : null;
+            if (owner != null && owner != MyId) return false;
+            string val = bird < 0 ? "" : bird + "|" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Current.CurrentPlayer.SetProperty(KeyBird, new PlayerProperty(val, VisibilityPropertyOptions.Member));
+            await Current.SaveCurrentPlayerDataAsync();
+            return true;
+        }
+
+        // 시작할 때 방장이 최종 배정: 먼저 고른 사람이 그 새를 갖고, 안 고른(또는 밀린) 사람은 남은 새 중 무작위.
+        List<int> AssignBirds(List<string> seatIds)
+        {
+            var got = new Dictionary<string, int>();
+            var used = new HashSet<int>();
+            foreach (var p in Players.Where(p => BirdOf(p) >= 0).OrderBy(BirdTime))
+            {
+                int b = BirdOf(p);
+                if (b < BirdNames.Length && used.Add(b)) got[p.Id] = b;
+            }
+            var left = Enumerable.Range(0, BirdNames.Length).Where(b => !used.Contains(b)).OrderBy(_ => UnityEngine.Random.value).ToList();
+            return seatIds.Select(id =>
+            {
+                if (got.TryGetValue(id, out var b)) return b;
+                if (left.Count == 0) return 0;
+                b = left[0]; left.RemoveAt(0); return b;
+            }).ToList();
+        }
+
+        /// <summary>게임 방 좌석별 새 번호 (SeatOrder와 같은 순서). 시작 전이면 빈 목록.</summary>
+        public List<int> SeatBirds => Current != null && Current.Properties.TryGetValue(KeyBirds, out var s) && !string.IsNullOrEmpty(s.Value)
+            ? s.Value.Split(',').Select(x => int.TryParse(x, out var b) ? b : 0).ToList() : new List<int>();
+
         // ---------- 내부 ----------
 
         Dictionary<string, PlayerProperty> MyStartProperties() => new Dictionary<string, PlayerProperty>
         {
             [KeyNumber] = new PlayerProperty(RandomNumber(), VisibilityPropertyOptions.Member),
             [KeyReady] = new PlayerProperty("0", VisibilityPropertyOptions.Member),
+            [KeyBird] = new PlayerProperty("", VisibilityPropertyOptions.Member),
         };
 
         static string RandomNumber() => "A-" + UnityEngine.Random.Range(1, 1000).ToString("000");

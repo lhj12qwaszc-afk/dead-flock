@@ -36,6 +36,7 @@ namespace DeadFlock.GameRoom
         CctvView cctv;
         public CctvView Cctv => cctv;
         readonly HashSet<int> dead = new HashSet<int>();
+        public bool IsDead(int seat) => dead.Contains(seat);
 
         public float RoomLevel => roomLevel;
 

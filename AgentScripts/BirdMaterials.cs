@@ -45,7 +45,9 @@ public static class BirdMaterials
                 if (mat == null) { mat = new Material(lit); AssetDatabase.CreateAsset(mat, mp); }
                 var bc = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{b}_Textures/{b}_{kv.Value}_BaseColor.png");
                 var nm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Dir}/{b}_Textures/{b}_{kv.Value}_Normal.png");
-                mat.SetTexture("_BaseMap", bc); mat.SetColor("_BaseColor", Color.white);
+                mat.SetTexture("_BaseMap", bc);
+                // 이름표 천은 죄수복과 비슷한 어두운 색으로 (흰 글자가 잘 보이게)
+                mat.SetColor("_BaseColor", kv.Value == "Patch" ? new Color(0.24f, 0.25f, 0.27f) : Color.white);
                 if (nm) { mat.SetTexture("_BumpMap", nm); mat.EnableKeyword("_NORMALMAP"); }
                 mat.SetFloat("_Smoothness", kv.Value == "Head" ? 0.35f : 0.2f);
                 mat.SetFloat("_BumpScale", kv.Value == "Body" ? 0.45f : 1f);   // 옷 주름 요철을 약하게

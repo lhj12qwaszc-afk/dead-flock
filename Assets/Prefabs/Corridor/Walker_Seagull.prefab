@@ -403,7 +403,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -5551355905905543255, guid: 76934d371e932c24dbae982f955df916, type: 3}
+  m_Mesh: {fileID: 4300000, guid: 3d43684586961914eada0eeeb6b27a79, type: 2}
   m_Bones:
   - {fileID: 6136993677816772629}
   - {fileID: 3870797084635174620}
@@ -2378,6 +2378,7 @@ GameObject:
   - component: {fileID: 2226342602851034224}
   - component: {fileID: 4169047958613839453}
   - component: {fileID: 1341984045877390310}
+  - component: {fileID: 6727325610989282103}
   m_Layer: 0
   m_Name: Number
   m_TagString: Untagged
@@ -2393,8 +2394,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8781712814402011707}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: 1, z: -0, w: 0}
-  m_LocalPosition: {x: -0.0645, y: 0.18850005, z: 0.094500035}
+  m_LocalRotation: {x: 0.017940894, y: 0.9803606, z: -0.10665345, w: 0.16491306}
+  m_LocalPosition: {x: -0.06324456, y: 0.19106585, z: 0.09137878}
   m_LocalScale: {x: 0.6666667, y: 0.6666667, z: 0.6666667}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2459,18 +2460,31 @@ TextMesh:
   m_GameObject: {fileID: 8781712814402011707}
   m_Text: A-000
   m_OffsetZ: 0
-  m_CharacterSize: 0.0045
+  m_CharacterSize: 0.0021
   m_LineSpacing: 1
   m_Anchor: 4
   m_Alignment: 1
   m_TabSize: 4
-  m_FontSize: 64
+  m_FontSize: 128
   m_FontStyle: 1
   m_RichText: 1
   m_Font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
   m_Color:
     serializedVersion: 2
-    rgba: 4278321924
+    rgba: 4287403156
+--- !u!114 &6727325610989282103
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8781712814402011707}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 62c181428cefb324294e12bdb4512ec4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeadFlock.Characters.WorldText
+  shader: {fileID: 0}
 --- !u!1 &8993464998590767964
 GameObject:
   m_ObjectHideFlags: 0

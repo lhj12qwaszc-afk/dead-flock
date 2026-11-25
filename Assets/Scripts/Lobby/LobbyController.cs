@@ -30,6 +30,8 @@ namespace DeadFlock.Lobby
         [Header("Online room")]
         [Tooltip("의자 순서대로 놓인 임시 캐릭터들 (Players 아래)")]
         [SerializeField] Transform seatsRoot;
+        [Tooltip("신원 확인실 바닥의 자리별 이름표 (1~4번)")]
+        [SerializeField] TextMesh[] footLabels;
         [SerializeField] Text roomInfoText;
         [SerializeField] RectTransform playerList;
         [SerializeField] GameObject playerRowTemplate;
@@ -96,6 +98,7 @@ namespace DeadFlock.Lobby
             if (EventSystem.current) EventSystem.current.SetSelectedGameObject(readyButton.gameObject);
             MenuButtonFocus.MuteNextSelect = false;
             noticeText.text = "";
+            BuildBirdPicker();
             if (passwordInput) { passwordInput.characterLimit = RoomService.PinLength; passwordInput.contentType = InputField.ContentType.Pin; }
             Refresh();
         }
@@ -266,6 +269,8 @@ namespace DeadFlock.Lobby
                 if (hostPanel) hostPanel.SetActive(false);
                 ShowSeats(null);
                 ClearRows();
+                if (playerList && playerList.parent) playerList.parent.gameObject.SetActive(false);
+                RefreshBirdButtons();
                 return;
             }
 
@@ -292,23 +297,196 @@ namespace DeadFlock.Lobby
                 for (int i = 0; i < capacityButtons.Length; i++)
                     capacityButtons[i].GetComponentInChildren<Text>().color = (i + 2 == room.Capacity) ? Cream : Faded;
 
+            // 참가자 정보는 발밑 이름표로 보여 주고, 목록 창은 방장의 내보내기용으로만 남긴다
+            if (playerList && playerList.parent) playerList.parent.gameObject.SetActive(host && !starting);
             ShowSeats(players);
             BuildRows(players, host);
+            RefreshBirdButtons();
         }
 
+        // 의자 자리(처음 놓인 위치)를 기억해 두고, 각 자리에 그 사람이 고른 새를 옮겨 앉힌다.
+        [NonSerialized] Vector3[] slotPos; [NonSerialized] Quaternion[] slotRot;
         void ShowSeats(IReadOnlyList<Unity.Services.Multiplayer.IReadOnlyPlayer> players)
         {
             if (!seatsRoot) return;
-            for (int i = 0; i < seatsRoot.childCount; i++)
+            int n = seatsRoot.childCount;
+            if (slotPos == null || slotPos.Length != n)   // 플레이 시작 때 코드 다시 불러오기로 빈 배열이 될 수 있음
             {
-                var seat = seatsRoot.GetChild(i).gameObject;
-                bool used = players == null ? true : i < players.Count;
-                seat.SetActive(used);
-                if (used && players != null)
+                slotPos = new Vector3[n]; slotRot = new Quaternion[n];
+                for (int i = 0; i < n; i++) { slotPos[i] = seatsRoot.GetChild(i).localPosition; slotRot[i] = seatsRoot.GetChild(i).localRotation; }
+            }
+            // 자리 i → 보여 줄 새. 새를 고른 사람 자리에만 캐릭터가 서고, 안 고른 자리는 비워 둔다
+            int count = players == null ? n : Mathf.Min(players.Count, n);
+            var show = new int[count];
+            var used = new HashSet<int>();
+            for (int i = 0; i < count; i++)
+            {
+                show[i] = -1;
+                if (players != null) { int b = RoomService.BirdOf(players[i]); if (b >= 0 && b < n && room.BirdOwner(b) == players[i].Id && used.Add(b)) show[i] = b; }
+                else if (i == 0 && RoomService.OfflineBird >= 0) { show[i] = RoomService.OfflineBird; used.Add(show[i]); }
+            }
+            focusX = null;
+            for (int b = 0; b < n; b++) seatsRoot.GetChild(b).gameObject.SetActive(false);
+            ShowFootLabels(players, count);
+            for (int i = 0; i < count; i++)
+            {
+                if (show[i] < 0) continue;
+                bool meHere = players == null ? i == 0 : players[i].Id == room.MyId;
+                if (meHere) focusX = seatsRoot.TransformPoint(slotPos[i]).x;
+                var seat = seatsRoot.GetChild(show[i]);
+                seat.localPosition = slotPos[i]; seat.localRotation = slotRot[i];
+                seat.gameObject.SetActive(true);
+                if (players != null)
                 {
                     var num = seat.GetComponentInChildren<TextMesh>(true);
                     if (num) num.text = RoomService.NumberOf(players[i]);
                 }
+            }
+        }
+
+        // 머리 위 벽 이름표 (한 줄): '1번 · A-237' + 상태(방장 / 준비 완료 / 대기 중), 빈 자리는 아무것도 안 씀
+        void ShowFootLabels(IReadOnlyList<Unity.Services.Multiplayer.IReadOnlyPlayer> players, int count)
+        {
+            if (footLabels == null) return;
+            for (int i = 0; i < footLabels.Length; i++)
+            {
+                var t = footLabels[i]; if (!t) continue;
+                if (players == null)
+                {
+                    t.text = i == 0 ? $"{i + 1}번 · 나\n{(localReady ? "준비 완료" : "대기 중")}" : "";
+                    t.color = i == 0 && localReady ? new Color(0.55f, 0.9f, 0.55f) : Cream;
+                    continue;
+                }
+                if (i >= players.Count) { t.text = ""; t.color = Faded; continue; }
+                var p = players[i];
+                bool isHost = room.IsHostPlayer(p), ready = RoomService.IsReady(p), me = p.Id == room.MyId;
+                string state = isHost ? "방장" : ready ? "준비 완료" : "대기 중";
+                t.text = $"{i + 1}번 · {RoomService.NumberOf(p)}{(me ? " (나)" : "")}\n{state}";
+                t.color = isHost ? new Color(0.95f, 0.75f, 0.35f) : ready ? new Color(0.55f, 0.9f, 0.55f) : Cream;
+            }
+        }
+
+        // 내 새가 서 있으면 카메라가 옆으로 천천히 미끄러져 내 자리를 가운데에 둔다. 고르기를 취소하면 원래 자리로.
+        float? focusX;
+        Transform camT; Vector3 camHome; bool camReady;
+        void MoveCamera()
+        {
+            if (!camReady)
+            {
+                var cam = Camera.main; if (!cam) return;
+                camT = cam.transform; camHome = camT.position; camReady = true;
+            }
+            // 내 새가 서 있으면 옆으로 옮기면서 앞으로 0.7m 다가가 가슴 번호까지 읽히게
+            var target = camHome; if (focusX.HasValue) { target.x = focusX.Value; target.z += 0.7f; target.y += 0.35f; }   // 얼굴이 보이게 35cm 위로
+            camT.position = Vector3.Lerp(camT.position, target, 1f - Mathf.Exp(-2.5f * Time.unscaledDeltaTime));
+        }
+
+        // ---------- 새 고르기 ----------
+        // 준비 버튼 위에 초상화 카드 4장 (Resources/CharacterCards/card_0~3).
+        // 먼저 고른 사람이 임자. 내가 고른 카드는 밝은 테두리 + '선택됨' 도장, 남이 고른 카드는 어둡게 + 그 사람 번호 도장.
+        // 고른 카드를 다시 누르면 고르기 취소.
+
+        class BirdCard { public Button button; public Image frame, dim; public Text name, stamp; }
+        readonly List<BirdCard> birdCards = new List<BirdCard>();
+        static readonly Color FrameIdle = new Color(0.25f, 0.22f, 0.2f), FrameMine = new Color(0.95f, 0.8f, 0.45f), StampRed = new Color(0.85f, 0.12f, 0.1f, 0.9f);
+
+        void BuildBirdPicker()
+        {
+            var font = readyLabel.font;
+            var parent = readyButton.transform.parent;
+            const float W = 160f, H = 213f;
+            for (int b = 0; b < RoomService.BirdNames.Length; b++)
+            {
+                var c = new BirdCard();
+                var go = new GameObject("BirdCard_" + b, typeof(RectTransform), typeof(Image), typeof(Button));
+                var r = (RectTransform)go.transform; r.SetParent(parent, false);
+                r.anchorMin = r.anchorMax = new Vector2(0.5f, 0f);
+                r.sizeDelta = new Vector2(W, H);
+                r.anchoredPosition = new Vector2(-270f + 180f * b, 290f);
+                c.frame = go.GetComponent<Image>(); c.frame.color = FrameIdle;
+                c.button = go.GetComponent<Button>(); c.button.targetGraphic = c.frame;
+                var cb = c.button.colors; cb.highlightedColor = new Color(1.25f, 1.25f, 1.25f); cb.disabledColor = Color.white; c.button.colors = cb;
+
+                // 초상화
+                var tex = Resources.Load<Texture2D>("CharacterCards/card_" + b);
+                var pic = Child(r, "Portrait", new Vector2(6, 6), new Vector2(-6, -6)).gameObject.AddComponent<Image>();
+                if (tex) pic.sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+                pic.preserveAspect = false; pic.raycastTarget = false;
+
+                // 아래 이름 띠
+                var strip = Child(r, "NameStrip", new Vector2(6, 6), new Vector2(-6, 0)); strip.anchorMax = new Vector2(1, 0); strip.sizeDelta = new Vector2(-12, 36); strip.anchoredPosition = new Vector2(0, 24);
+                var sImg = strip.gameObject.AddComponent<Image>(); sImg.color = new Color(0, 0, 0, 0.65f); sImg.raycastTarget = false;
+                c.name = MakeText(strip, font, 24, RoomService.BirdNames[b]);
+
+                // 남이 고른 카드 어둡게
+                c.dim = Child(r, "Dim", Vector2.zero, Vector2.zero).gameObject.AddComponent<Image>();
+                c.dim.color = new Color(0, 0, 0, 0.62f); c.dim.raycastTarget = false;
+
+                // 도장 (비스듬한 붉은 글자)
+                var st = Child(r, "Stamp", new Vector2(0, 44), new Vector2(0, -116));   // 얼굴을 가리지 않게 가슴 높이 st.localRotation = Quaternion.Euler(0, 0, 14f);
+                c.stamp = MakeText(st, font, 30, ""); c.stamp.color = StampRed;
+                var ol = c.stamp.gameObject.AddComponent<Outline>(); ol.effectColor = new Color(0, 0, 0, 0.6f);
+
+                int bb = b;
+                c.button.onClick.AddListener(() => PickBird(bb));
+                birdCards.Add(c);
+            }
+        }
+
+        static RectTransform Child(RectTransform parent, string name, Vector2 offMin, Vector2 offMax)
+        {
+            var r = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            r.SetParent(parent, false);
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = offMin; r.offsetMax = offMax;
+            return r;
+        }
+
+        static Text MakeText(RectTransform parent, Font font, int size, string s)
+        {
+            var t = Child(parent, "Text", Vector2.zero, Vector2.zero).gameObject.AddComponent<Text>();
+            t.font = font; t.fontSize = size; t.text = s; t.alignment = TextAnchor.MiddleCenter; t.color = Cream; t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+
+        async void PickBird(int b)
+        {
+            Click();
+            if (!Online)
+            {
+                RoomService.OfflineBird = RoomService.OfflineBird == b ? -1 : b;
+                Refresh();
+                return;
+            }
+            if (starting) return;
+            int mine = RoomService.BirdOf(room.Current.CurrentPlayer);
+            bool ok;
+            try { ok = await room.SetBird(mine == b ? -1 : b); }
+            catch (Exception e) { noticeText.text = RoomService.Explain(e); return; }
+            if (!ok) noticeText.text = "이미 다른 사람이 고른 새예요.";
+        }
+
+        void RefreshBirdButtons()
+        {
+            for (int b = 0; b < birdCards.Count; b++)
+            {
+                string owner = null, ownerNum = "";
+                bool mine;
+                if (Online)
+                {
+                    owner = room.BirdOwner(b);
+                    mine = owner != null && owner == room.MyId;
+                    if (owner != null) foreach (var p in room.Players) if (p.Id == owner) ownerNum = RoomService.NumberOf(p);
+                }
+                else mine = RoomService.OfflineBird == b;
+                bool taken = owner != null && !mine;
+                var c = birdCards[b];
+                c.frame.color = mine ? FrameMine : FrameIdle;
+                c.dim.enabled = taken;
+                c.stamp.text = mine ? "선택됨" : taken ? ownerNum : "";
+                c.stamp.color = mine ? new Color(0.95f, 0.8f, 0.45f, 0.95f) : StampRed;
+                c.name.color = taken ? Faded : Cream;
+                c.button.interactable = !starting && !taken;
             }
         }
 
@@ -342,6 +520,7 @@ namespace DeadFlock.Lobby
         float noticeTime;
         void Update()
         {
+            MoveCamera();
             if (noticeText == null) return;
             if (noticeText.text != shownNotice) { shownNotice = noticeText.text; noticeTime = Time.unscaledTime; }
             if (shownNotice.Length > 0 && !starting && !leaving && Time.unscaledTime - noticeTime > 3f)
