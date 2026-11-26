@@ -65,6 +65,8 @@ namespace DeadFlock.GameRoom
         // 모든 행동은 GameNet에 "요청"하고, 방장이 확정해 돌려준 행동(Inbox)을 받아서 적용한다.
         // 그래서 내 행동도, 다른 사람 행동도, 오프라인 컴퓨터 행동도 같은 길로 들어온다.
 
+        /// <summary>확대한 카드의 확정/취소를 기다리는 중 (Esc = 카드 취소). 일시 메뉴가 Esc를 양보한다.</summary>
+        public static bool EscCancelsCard;
         GameNet net;
         HostVoice voice;
         bool aborted;            // 누가 나가서 이번 턴이 취소됨
@@ -255,13 +257,15 @@ namespace DeadFlock.GameRoom
                     bool? ok = null;
                     AddButton("확정", () => ok = true);
                     AddButton("취소", () => ok = false);
+                    EscCancelsCard = true;   // 이때 Esc는 카드 취소 (일시 메뉴 안 띄움)
                     while (ok == null)
                     {
-                        if (PumpForfeit()) { ResetCards(); yield break; }
+                        if (PumpForfeit()) { EscCancelsCard = false; ResetCards(); yield break; }
                         TakeButton()?.Invoke();
                         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ok = false;
                         yield return null;
                     }
+                    EscCancelsCard = false;
                     ClearButtons();
                     if (ok == true) break;
                     yield return ZoomOut(clickedCard, false);   // 취소 → 테이블로 돌려놓고 다시 고르기
@@ -781,12 +785,11 @@ namespace DeadFlock.GameRoom
 
         Text MakeText(RectTransform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size, int fontSize, TextAnchor align)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text), typeof(Shadow));
+            var go = new GameObject(name, typeof(RectTransform), typeof(Text));   // 그림자 없음: 작은 화면에서 글자가 번져 보여서 뺌
             var rt = (RectTransform)go.transform; rt.SetParent(parent, false);
             rt.anchorMin = rt.anchorMax = anchor; rt.pivot = new Vector2(anchor.x, anchor.y); rt.anchoredPosition = pos; rt.sizeDelta = size;
             var t = go.GetComponent<Text>(); t.font = font; t.fontSize = fontSize; t.alignment = align; t.color = new Color(0.92f, 0.9f, 0.86f);
             t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Overflow; t.raycastTarget = false;
-            go.GetComponent<Shadow>().effectDistance = new Vector2(2, -2);
             return t;
         }
 

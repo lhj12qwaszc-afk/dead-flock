@@ -128,7 +128,7 @@ namespace DeadFlock.GameRoom
                 var bird = Instantiate(birdPrefabs[BirdIndex(room, i) % birdPrefabs.Length], seat);
                 bird.name = "Player_" + (i + 1);
                 var num = bird.GetComponentInChildren<TextMesh>(true);
-                if (num) num.text = labels[i];
+                if (num) { num.text = labels[i]; num.GetComponent<MeshRenderer>().enabled = false; }   // 앉기 전엔 숨김
                 birds.Add(bird);
             }
 
@@ -188,6 +188,8 @@ namespace DeadFlock.GameRoom
             }
             playerCamera.transform.SetPositionAndRotation(eye, look);
             Seated = true;
+            // 자리에 앉은 뒤에야 상대 가슴 번호가 보이게
+            foreach (var b in birds) if (b) { var t = b.GetComponentInChildren<TextMesh>(true); if (t) t.GetComponent<MeshRenderer>().enabled = true; }
 
             yield return new WaitForSeconds(0.5f);
             foreach (var s in straps) s.Lock();

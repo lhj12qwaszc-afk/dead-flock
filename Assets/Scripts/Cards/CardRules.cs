@@ -65,7 +65,7 @@ namespace DeadFlock.Cards
         public const float AnswerSeconds = 15f;
 
         // 카드 등장 비율 (기획 미정 → 임시 값). 합 100.
-        public static int WeightSafe = 55, WeightDanger = 28, WeightRare = 12, WeightSpecial = 5;
+        public static int WeightSafe = 45, WeightDanger = 32, WeightRare = 15, WeightSpecial = 8;   // 2026-11-26 더 위험하게 (예전 55/28/12/5)
 
         public readonly List<PlayerState> Players;
         public Phase Phase { get; private set; }

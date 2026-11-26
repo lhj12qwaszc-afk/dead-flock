@@ -128,13 +128,13 @@ public static class BuildLineupLobby
             lg.transform.localPosition = new Vector3(x, 2.85f, 0.1f);
             lg.transform.localRotation = Quaternion.Euler(78, 0, 0);
             lg.type = LightType.Spot; lg.spotAngle = 120f; lg.innerSpotAngle = 60f; lg.range = 6f;
-            lg.intensity = 10f; lg.color = new Color(0.82f, 0.9f, 1f); lg.shadows = k == 1 ? LightShadows.Soft : LightShadows.None;
+            lg.intensity = 18f;   // 사용자가 직접 맞춘 값 (2026-11-26) lg.color = new Color(0.82f, 0.9f, 1f); lg.shadows = k == 1 ? LightShadows.Soft : LightShadows.None;
         }
         // 정면에서 얼굴이 보이도록 아주 약한 채움 빛
         var fill = new GameObject("FrontFill").AddComponent<Light>();
         fill.transform.SetParent(root, false); fill.transform.localPosition = new Vector3(0, 2.3f, GlassZ + 0.3f);
         fill.transform.localRotation = Quaternion.LookRotation(new Vector3(0, 1.55f, StandZ) - new Vector3(0, 2.3f, GlassZ + 0.3f));   // 얼굴 높이를 겨눔
-        fill.type = LightType.Spot; fill.spotAngle = 120f; fill.range = 6f; fill.intensity = 18f; fill.color = new Color(0.75f, 0.82f, 0.95f); fill.shadows = LightShadows.None;
+        fill.type = LightType.Spot; fill.spotAngle = 120f; fill.range = 6f; fill.intensity = 30f;   // 사용자가 직접 맞춘 값 (2026-11-26) fill.color = new Color(0.75f, 0.82f, 0.95f); fill.shadows = LightShadows.None;
 
         // 6) 유리창 + 테두리 (카메라는 유리 밖)
         var glassM = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Lineup/LineupGlass.mat");
