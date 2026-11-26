@@ -66,26 +66,26 @@ namespace DeadFlock.GameRoom
 
             Fill(root, "Bg", Bg);
             // 단말기 테두리
-            var frame = Rect(root, "Frame", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1500, 900));
+            var frame = Rect(root, "Frame", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1700, 1000));
             var ol = frame.gameObject.AddComponent<Image>(); ol.color = new Color(0, 0, 0, 0);
             var outline = frame.gameObject.AddComponent<Outline>(); outline.effectColor = Dim; outline.effectDistance = new Vector2(3, -3);
 
-            body = Rect(frame, "Body", new Vector2(0, 1), new Vector2(70, -60), new Vector2(1360, 640));
+            body = Rect(frame, "Body", new Vector2(0, 1), new Vector2(70, -60), new Vector2(1560, 760));
             body.pivot = new Vector2(0, 1);
-            var vl = body.gameObject.AddComponent<VerticalLayoutGroup>(); vl.spacing = 6; vl.childControlHeight = false; vl.childControlWidth = true; vl.childForceExpandHeight = false;
+            var vl = body.gameObject.AddComponent<VerticalLayoutGroup>(); vl.spacing = 8; vl.childControlHeight = false; vl.childControlWidth = true; vl.childForceExpandHeight = false;
 
-            buttons = Rect(frame, "Buttons", new Vector2(0.5f, 0), new Vector2(0, 70), new Vector2(1360, 90));
+            buttons = Rect(frame, "Buttons", new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(1560, 100));
             var hl = buttons.gameObject.AddComponent<HorizontalLayoutGroup>(); hl.spacing = 40; hl.childAlignment = TextAnchor.MiddleCenter; hl.childControlWidth = hl.childControlHeight = false; hl.childForceExpandWidth = false;
             buttons.gameObject.SetActive(false);
 
-            votePanel = Rect(frame, "Vote", new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(1360, 170));
+            votePanel = Rect(frame, "Vote", new Vector2(0.5f, 0), new Vector2(0, 50), new Vector2(1560, 180));
             votePanel.gameObject.AddComponent<Image>().color = new Color(0.02f, 0.1f, 0.05f, 1f);
             votePanel.gameObject.AddComponent<Outline>().effectColor = Green;
-            voteText = Label(votePanel, new Vector2(0.5f, 1), new Vector2(0, -18), new Vector2(1200, 50), 32, TextAnchor.UpperCenter, Green);
-            voteTimer = Label(votePanel, new Vector2(1, 1), new Vector2(-30, -18), new Vector2(200, 50), 36, TextAnchor.UpperRight, Green);
+            voteText = Label(votePanel, new Vector2(0.5f, 1), new Vector2(0, -18), new Vector2(1400, 56), 40, TextAnchor.UpperCenter, Green);
+            voteTimer = Label(votePanel, new Vector2(1, 1), new Vector2(-30, -18), new Vector2(200, 56), 44, TextAnchor.UpperRight, Green);
             votePanel.gameObject.SetActive(false);
 
-            notice = Label(frame, new Vector2(0.5f, 0), new Vector2(0, 180), new Vector2(1360, 50), 30, TextAnchor.MiddleCenter, Green);
+            notice = Label(frame, new Vector2(0.5f, 0), new Vector2(0, 175), new Vector2(1560, 56), 38, TextAnchor.MiddleCenter, Green);
 
             // CRT 줄무늬 + 깜빡임
             var lines = new Texture2D(1, 4) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat };
@@ -97,34 +97,34 @@ namespace DeadFlock.GameRoom
         }
 
         // 한 줄 = 칸 여러 개 (칸마다 시작 위치가 정해져 있어 글자 폭이 달라도 줄이 맞음)
-        static readonly float[] Cols = { 0f, 330f, 520f };
+        static readonly float[] Cols = { 0f, 440f, 680f };
 
         IEnumerator TypeOut(IList<Row> rows, string roomNumber)
         {
             string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-            string rule = new string('─', 64);
+            string rule = new string('─', 60);
             var lines = new List<(string[] cells, Color c, int size)>
             {
-                (new[] { "DEAD FLOCK 수감 관리 시스템  v1.3", "", now }, Dim, 26),
+                (new[] { "DEAD FLOCK 수감 관리 시스템  v1.3", "", now }, Dim, 32),
                 (new[] { rule }, Dim, 26),
-                (new[] { $"수감 기록 조회 — 대기실 {(string.IsNullOrEmpty(roomNumber) ? "--" : roomNumber)}" }, Green, 40),
+                (new[] { $"수감 기록 조회 — 대기실 {(string.IsNullOrEmpty(roomNumber) ? "--" : roomNumber)}" }, Green, 56),
                 (new[] { "" }, Green, 14),
-                (new[] { "수감 번호", "상태", "기록" }, Dim, 30),
+                (new[] { "수감 번호", "상태", "기록" }, Dim, 38),
                 (new[] { rule }, Dim, 26),
             };
             foreach (var r in rows)
-                lines.Add((new[] { r.Number + (r.Me && r.Number != "나" ? " (나)" : ""), r.Alive ? "생존" : "탈락", r.Record }, r.Alive ? Green : Dim, 36));
+                lines.Add((new[] { r.Number + (r.Me && r.Number != "나" ? " (나)" : ""), r.Alive ? "생존" : "탈락", r.Record }, r.Alive ? Green : Dim, 48));
             lines.Add((new[] { rule }, Dim, 26));
-            lines.Add((new[] { "기록 끝. 다음 행동을 선택하십시오." }, Green, 30));
+            lines.Add((new[] { "기록 끝. 다음 행동을 선택하십시오." }, Green, 38));
 
             foreach (var (cells, c, size) in lines)
             {
                 var row = new GameObject("Line", typeof(RectTransform)).GetComponent<RectTransform>();
-                row.SetParent(body, false); row.sizeDelta = new Vector2(1360, size + 12);
+                row.SetParent(body, false); row.sizeDelta = new Vector2(1560, size + 12);
                 for (int k = 0; k < cells.Length; k++)
                 {
-                    float x = cells.Length == 3 && k == 2 && cells[1] == "" ? 900f : Cols[Mathf.Min(k, Cols.Length - 1)];
-                    var t = Label(row, new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(1360 - x, size + 12), size, TextAnchor.MiddleLeft, c);
+                    float x = cells.Length == 3 && k == 2 && cells[1] == "" ? 1100f : Cols[Mathf.Min(k, Cols.Length - 1)];
+                    var t = Label(row, new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(1560 - x, size + 12), size, TextAnchor.MiddleLeft, c);
                     string text = cells[k];
                     for (int i = 0; i <= text.Length; i += 2) { t.text = text.Substring(0, i) + "█"; yield return null; }
                     t.text = text;
@@ -257,13 +257,13 @@ namespace DeadFlock.GameRoom
         Button Button(string label, Action onClick, RectTransform parent = null)
         {
             var go = new GameObject("Btn", typeof(RectTransform), typeof(Image), typeof(Button), typeof(Outline));
-            var rt = (RectTransform)go.transform; rt.SetParent(parent ? parent : buttons, false); rt.sizeDelta = new Vector2(Mathf.Max(260, label.Length * 34 + 80), 76);
+            var rt = (RectTransform)go.transform; rt.SetParent(parent ? parent : buttons, false); rt.sizeDelta = new Vector2(Mathf.Max(260, label.Length * 42 + 100), 90);
             go.GetComponent<Image>().color = new Color(0.02f, 0.12f, 0.05f, 1f);
             var o = go.GetComponent<Outline>(); o.effectColor = Green; o.effectDistance = new Vector2(2, -2);
             var b = go.GetComponent<Button>();
             var cb = b.colors; cb.highlightedColor = new Color(2.2f, 3.5f, 2.4f); cb.pressedColor = new Color(0.7f, 0.7f, 0.7f); b.colors = cb;
             b.onClick.AddListener(() => onClick());
-            var t = Label(rt, new Vector2(0.5f, 0.5f), Vector2.zero, rt.sizeDelta, 32, TextAnchor.MiddleCenter, Green);
+            var t = Label(rt, new Vector2(0.5f, 0.5f), Vector2.zero, rt.sizeDelta, 40, TextAnchor.MiddleCenter, Green);
             t.text = "> " + label;
             return b;
         }
