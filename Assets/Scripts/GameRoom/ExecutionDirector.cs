@@ -37,6 +37,8 @@ namespace DeadFlock.GameRoom
         public CctvView Cctv => cctv;
         readonly HashSet<int> dead = new HashSet<int>();
         public bool IsDead(int seat) => dead.Contains(seat);
+        SpectatorView spectator;
+        public SpectatorView Spectator => spectator;
 
         public float RoomLevel => roomLevel;
 
@@ -156,9 +158,14 @@ namespace DeadFlock.GameRoom
 
             if (victimIsMe)
             {
-                // 관전: 감시카메라 위치에서 테이블을 내려다봄 (기획 5번 — 생존자 시점 전환은 다음 단계)
+                // 관전: 감시카메라 시점에서 시작, ← → 로 살아 있는 사람 자리 시점과 바꿔 가며 보기 (기획 5번)
                 var p = spectatorPoint ? spectatorPoint.position : new Vector3(3.0f, 2.8f, 3.0f);
-                room.Spectate(p, Quaternion.LookRotation(new Vector3(0, 0.8f, 0) - p));
+                if (!spectator)
+                {
+                    spectator = new GameObject("Spectator").AddComponent<SpectatorView>();
+                    spectator.transform.SetParent(transform, false);
+                    spectator.Init(room, this, p, Quaternion.LookRotation(new Vector3(0, 0.8f, 0) - p));
+                }
                 var fade = FindAnyObjectByType<ScreenFade>(); if (fade) fade.FadeIn(1.2f);
             }
         }

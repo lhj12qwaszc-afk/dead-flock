@@ -24,6 +24,7 @@ namespace DeadFlock.GameRoom
         [SerializeField] GameRoomController room;
         [SerializeField] ExecutionDirector exec;
         [SerializeField] Font font;
+        public Font UiFont => font;
         [SerializeField] Material cardBack;
         [SerializeField] Material cardFace;
         [SerializeField] Texture2D[] faceTextures;   // 앞면 그림: 안전, 위험, 희귀 위험, 특수 (CardKind 순서)
@@ -498,11 +499,27 @@ namespace DeadFlock.GameRoom
 
         static readonly float[] Slots = { -0.27f, 0f, 0.27f };
 
+        int viewSeat = -1;   // 관전 중 남의 자리 시점이면 그 자리, 아니면 -1 (내 자리)
+
+        /// <summary>관전: 카드 줄을 보고 있는 사람 자리 쪽으로 돌려서, 그 사람이 실제로 보는 배치와 같게.</summary>
+        public void SetViewSeat(int seat)
+        {
+            viewSeat = seat;
+            var mine = room.SeatAt(seat >= 0 ? seat : me);
+            cardYaw = Quaternion.LookRotation((Vector3.zero - mine.position).WithY(0).normalized).eulerAngles.y;
+            for (int i = 0; i < cards.Length; i++)
+            {
+                if (!cards[i]) continue;
+                cards[i].position = CardHome(i);
+                cards[i].rotation = TableRot(faceUp[i]);
+            }
+        }
+
         Vector3 CardHome(int i)
         {
             // 카드는 내 자리 쪽을 향해 가로로 나란히
             var c = tableCenter ? tableCenter.position : Vector3.zero;
-            var mine = room.SeatAt(me);
+            var mine = room.SeatAt(viewSeat >= 0 ? viewSeat : me);
             var right = Vector3.Cross(Vector3.up, (c - mine.position).WithY(0).normalized);
             return new Vector3(c.x, tableHeight, c.z) + right * Slots[i];
         }
