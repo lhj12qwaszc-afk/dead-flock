@@ -78,7 +78,7 @@ namespace DeadFlock.UI
             for (int i = 0; i < countButtons.Length; i++) { int n = i + 2; countButtons[i].onClick.AddListener(() => { Click(); SetCount(n); }); }
             createConfirm.onClick.AddListener(CreateRoom);
             createCancel.onClick.AddListener(() => { Click(); ShowCreate(false); });
-            passwordConfirm.onClick.AddListener(() => { var p = joinPasswordInput.text; ShowPassword(false, null, null); pendingPasswordJoin?.Invoke(p); });
+            passwordConfirm.onClick.AddListener(() => { var p = joinPasswordInput.text; var join = pendingPasswordJoin; ShowPassword(false, null, null); join?.Invoke(p); });   // 창을 닫으면 pendingPasswordJoin 이 지워지므로 먼저 받아 둠
             passwordCancel.onClick.AddListener(() => { Click(); ShowPassword(false, null, null); });
             passwordInput.characterLimit = joinPasswordInput.characterLimit = RoomService.PinLength;
             passwordInput.contentType = joinPasswordInput.contentType = InputField.ContentType.Pin;
@@ -185,7 +185,10 @@ namespace DeadFlock.UI
             {
                 busy = false; group.interactable = true;
                 // 코드로 들어갈 때 비밀번호가 걸려 있으면 비밀번호를 물어본다.
-                if (askPasswordOnFail != null && e is SessionException se && (se.Error == SessionError.Forbidden || se.Error == SessionError.InvalidParameter))
+                // (서버가 "session requires a password" 처럼 일반 오류로 알려 줄 때도 있어 글자로도 확인)
+                bool needPw = (e is SessionException se && (se.Error == SessionError.Forbidden || se.Error == SessionError.InvalidParameter))
+                              || (e.Message != null && e.Message.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (askPasswordOnFail != null && needPw)
                 {
                     string code = askPasswordOnFail;
                     ShowPassword(true, "비밀번호가 걸린 방입니다", p => Join(() => RoomService.Instance.JoinByCode(code, p)));
@@ -260,7 +263,7 @@ namespace DeadFlock.UI
             passwordPage.SetActive(show);
             SetBrowseVisible(!show, show ? "비밀번호" : "방 찾기");
             pendingPasswordJoin = onConfirm;
-            if (show) { passwordTitle.text = title; joinPasswordInput.text = ""; Select(joinPasswordInput.gameObject); }
+            if (show) { passwordTitle.text = title; joinPasswordInput.text = ""; Status(""); Select(joinPasswordInput.gameObject); }
         }
 
         void Status(string s) => statusText.text = s;

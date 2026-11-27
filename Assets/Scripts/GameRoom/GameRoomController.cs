@@ -23,7 +23,7 @@ namespace DeadFlock.GameRoom
         [SerializeField] GameObject chairPrefab;
         [SerializeField] GameObject[] birdPrefabs;
         [SerializeField] Camera playerCamera;
-        [SerializeField] float seatRadius = 1.2f;
+        [SerializeField] float seatRadius = 1.05f;
         [SerializeField] float eyeHeight = 1.3f;
         [SerializeField] AudioMixerGroup sfxGroup;
 

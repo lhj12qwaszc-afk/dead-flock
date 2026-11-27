@@ -186,8 +186,8 @@ public static class BuildGameRoom
 
         // Round steel table on a heavy pedestal
         var table = Group("Table");
-        Prim(PrimitiveType.Cylinder, "Top", table, new Vector3(0, 0.79f, 0), new Vector3(1.5f, 0.04f, 1.5f), tableTop);
-        Prim(PrimitiveType.Cylinder, "Rim", table, new Vector3(0, 0.755f, 0), new Vector3(1.55f, 0.03f, 1.55f), dark);
+        Prim(PrimitiveType.Cylinder, "Top", table, new Vector3(0, 0.79f, 0), new Vector3(1.3f, 0.04f, 1.3f), tableTop);
+        Prim(PrimitiveType.Cylinder, "Rim", table, new Vector3(0, 0.755f, 0), new Vector3(1.35f, 0.03f, 1.35f), dark);
         Prim(PrimitiveType.Cylinder, "Ring", table, new Vector3(0, 0.812f, 0), new Vector3(0.9f, 0.002f, 0.9f), dark); // worn centre ring where cards go
         Prim(PrimitiveType.Cylinder, "Pedestal", table, new Vector3(0, 0.39f, 0), new Vector3(0.36f, 0.36f, 0.36f), dark);
         Prim(PrimitiveType.Cylinder, "Base", table, new Vector3(0, 0.03f, 0), new Vector3(1.0f, 0.03f, 1.0f), rust);

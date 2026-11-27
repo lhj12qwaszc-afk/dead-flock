@@ -436,6 +436,8 @@ namespace DeadFlock.Net
                     case SessionError.InvalidParameter: return "입력값을 확인하세요 (비밀번호는 숫자 4자리)";
                 }
             }
+            if (e.Message != null && e.Message.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0)
+                return e.Message.IndexOf("requires", StringComparison.OrdinalIgnoreCase) >= 0 ? "비밀번호가 걸린 방입니다" : "비밀번호가 맞지 않습니다";
             if (e is ServicesInitializationException || e is AuthenticationException || e.Message.Contains("project"))
                 return "온라인 서비스에 연결할 수 없습니다 (프로젝트 연결 확인)";
             if (e is RequestFailedException) return "서버 요청이 실패했습니다";
