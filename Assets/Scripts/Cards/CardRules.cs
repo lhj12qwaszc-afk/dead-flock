@@ -5,12 +5,12 @@ using System.Linq;
 namespace DeadFlock.Cards
 {
     /// <summary>카드 종류 (기획 3번).</summary>
-    public enum CardKind { Safe, Danger, RareDanger, Special }
+    public enum CardKind { Safe, Danger, RareDanger, Special, Heal }   // Heal = 회복 (11/30 추가, 맨 뒤라서 기존 그림 순서 유지)
 
     /// <summary>한 턴의 진행 단계.</summary>
     public enum Phase
     {
-        Targeting,  // 공격자가 카드 3장을 보고 상대를 지목하는 중
+        Targeting,  // 공격자가 카드 5장을 보고 상대를 지목하는 중
         Choosing,   // 지목당한 사람이 카드를 고르거나 거부하는 중
         Speaking,   // 특수 카드: 공격자가 비밀 카드 종류를 주장하는 중 (30초)
         Answering,  // 특수 카드: 지목당한 사람이 진실/거짓을 고르는 중 (15초)
@@ -37,6 +37,7 @@ namespace DeadFlock.Cards
         public bool Eliminated;
         public bool ChallengeStarted;   // 특수 카드 → 진실·거짓 도전으로 넘어감
         public bool? ChallengeWon;      // 도전 결과 (도전이 끝났을 때만)
+        public int Healed;              // 회복 카드로 되찾은 체력 (이미 가득이면 0)
         public bool TimedOut;
 
         /// <summary>탈락 연출 시간 (기획 6번: 일반 3초 / 희귀 5초 / 특수 8초, 거부로 탈락하면 3초).</summary>
@@ -52,7 +53,7 @@ namespace DeadFlock.Cards
     /// 카드 도박 규칙 (기획 2·3번과 108~120번).
     /// 화면·네트워크와 상관없는 순수 규칙. 같은 seed와 같은 행동이면 누구 컴퓨터에서든 같은 결과가 나온다.
     ///
-    /// 한 턴: 카드 3장 무작위 → 공격자가 3장을 모두 보고 다른 생존자 1명 지목 →
+    /// 한 턴: 카드 5장 무작위 → 공격자가 5장을 모두 보고 다른 생존자 1명 지목 →
     ///        지목당한 사람은 카드 1장 고르기 또는 거부(게임당 1번, 체력 1칸) → 결과 적용 → 다음 생존자 차례.
     /// 특수 카드: 공격자가 비밀 카드 종류를 보고 "이 카드는 ○○다"라고 주장(30초) →
     ///            지목당한 사람이 진실/거짓 선택(15초). 맞히면 체력 그대로, 틀리거나 시간 초과면 즉사.
@@ -60,12 +61,17 @@ namespace DeadFlock.Cards
     public class CardGame
     {
         public const int StartHp = 5;
-        public const int HandSize = 3;
+        public const int HandSize = 5;   // 11/30 테스트 피드백으로 3 → 5
         public const float SpeakSeconds = 30f;
         public const float AnswerSeconds = 15f;
 
         // 카드 등장 비율 (기획 미정 → 임시 값). 합 100.
-        public static int WeightSafe = 45, WeightDanger = 32, WeightRare = 15, WeightSpecial = 8;   // 2026-11-26 더 위험하게 (예전 55/28/12/5)
+        // 11/30 회복 카드 추가 (11/26: 45/32/15/8, 처음: 55/28/12/5)
+        public static int WeightSafe = 37, WeightDanger = 32, WeightRare = 15, WeightSpecial = 8, WeightHeal = 12;
+        // 회복 카드는 한 판 전체 개수가 정해져 있다: 게임 시작 때 HealMin~HealMax 장 중 무작위 → 다 나오면 더 안 나옴 (11/30)
+        public const int HealMin = 2, HealMax = 5;
+        /// <summary>이번 판에 아직 나오지 않은 회복 카드 수.</summary>
+        public int HealLeft { get; private set; }
 
         public readonly List<PlayerState> Players;
         public Phase Phase { get; private set; }
@@ -89,11 +95,12 @@ namespace DeadFlock.Cards
             Players = ids.Select((id, i) => new PlayerState { Id = id, Seat = i }).ToList();
             if (Players.Count < 2) throw new ArgumentException("플레이어가 2명 이상 필요합니다.");
             rng = new Random(seed);
+            HealLeft = rng.Next(HealMin, HealMax + 1);   // 같은 seed라 모든 컴퓨터에서 같은 개수
             Attacker = 0;   // 좌석 순서는 방장이 시작할 때 이미 섞었으므로 1번 자리부터
             Turn = 0;
         }
 
-        /// <summary>새 턴 시작: 카드 3장을 섞어 놓는다.</summary>
+        /// <summary>새 턴 시작: 카드 5장을 섞어 놓는다.</summary>
         public void BeginTurn()
         {
             Turn++;
@@ -104,21 +111,27 @@ namespace DeadFlock.Cards
 
         void Deal()
         {
-            // 안전만 3장이거나 위험만 3장이면 고르는 재미가 없어서 다시 섞는다.
+            // 안전 카드가 하나도 없거나, 위험 계열(위험·희귀 위험)이 하나도 없으면 고르는 재미가 없어서 다시 섞는다.
+            int left;
             do
             {
-                for (int i = 0; i < HandSize; i++) Cards[i] = Roll();
-            } while (Cards.All(c => c == CardKind.Safe) || Cards.All(c => c != CardKind.Safe));
+                left = HealLeft;
+                for (int i = 0; i < HandSize; i++) Cards[i] = Roll(ref left);
+            } while (!Cards.Any(c => c == CardKind.Safe) || !Cards.Any(c => c == CardKind.Danger || c == CardKind.RareDanger));
+            HealLeft = left;   // 테이블에 놓인 회복 카드만큼 이번 판 남은 개수가 줄어듦
         }
 
-        CardKind Roll()
+        CardKind Roll(ref int healLeft)
         {
-            int total = WeightSafe + WeightDanger + WeightRare + WeightSpecial;
+            int heal = healLeft > 0 ? WeightHeal : 0;   // 이번 판 회복 카드를 다 쓰면 더 안 나옴
+            int total = WeightSafe + WeightDanger + WeightRare + WeightSpecial + heal;
             int r = rng.Next(total);
             if ((r -= WeightSafe) < 0) return CardKind.Safe;
             if ((r -= WeightDanger) < 0) return CardKind.Danger;
             if ((r -= WeightRare) < 0) return CardKind.RareDanger;
-            return CardKind.Special;
+            if ((r -= WeightSpecial) < 0) return CardKind.Special;
+            healLeft--;
+            return CardKind.Heal;
         }
 
         public bool CanTarget(int p) => Phase == Phase.Targeting && p != Attacker && p >= 0 && p < Players.Count && Players[p].Alive;
@@ -142,6 +155,10 @@ namespace DeadFlock.Cards
             {
                 case CardKind.Danger: Hurt(o, 1); break;
                 case CardKind.RareDanger: Hurt(o, 2); break;
+                case CardKind.Heal:   // 회복: 체력 +1, 최대 5칸 (11/30 추가)
+                    o.Healed = Math.Min(1, StartHp - Players[Target].Hp);
+                    Players[Target].Hp += o.Healed;
+                    break;
                 case CardKind.Special:
                     // 비밀 카드: 공격자에게만 종류(안전/위험/특수)가 보인다 (기획 112번)
                     SecretCard = rng.Next(3) switch { 0 => CardKind.Safe, 1 => CardKind.Danger, _ => CardKind.Special };

@@ -23,6 +23,9 @@ namespace DeadFlock.GameRoom
         [SerializeField] GameRoomController room;
         [SerializeField] Transform spectatorPoint;   // 관전 카메라 위치 (CCTV)
         [SerializeField] Material blood;              // 희귀 위험 카드 핏자국
+        [SerializeField] Material fireMat, smokeMat;  // 일반 처형(새 구이) 불길·연기 입자 (AgentScripts/MakeFireFx.cs가 연결)
+        [SerializeField] GameObject roastChicken;     // 일반 처형 끝에 새 대신 의자 위에 놓이는 통닭 (없으면 새가 노릇하게 구워진 채 남음)
+        [SerializeField] float chickenSeatHeight = 0.5f;   // 의자 앉는 판 높이
 
         readonly List<Light> roomLights = new List<Light>();
         readonly List<float> baseIntensity = new List<float>();
@@ -31,7 +34,7 @@ namespace DeadFlock.GameRoom
         WarningLight warn;
         Light warnLamp;
         AudioSource sfx;
-        AudioClip thud, buzz, grind, crash, hiss, hum, drag;
+        AudioClip thud, buzz, grind, crash, hiss, hum, drag, whoosh, sizzle;
         float roomLevel = 1f;
         CctvView cctv;
         public CctvView Cctv => cctv;
@@ -58,7 +61,7 @@ namespace DeadFlock.GameRoom
             sfx = gameObject.AddComponent<AudioSource>();
             sfx.spatialBlend = 0f; sfx.outputAudioMixerGroup = room ? room.SfxGroup : null;
             cctv = new GameObject("Cctv").AddComponent<CctvView>(); cctv.transform.SetParent(transform, false); cctv.Init(room);
-            thud = Synth.Thud(); buzz = Synth.Buzz(); grind = Synth.Grind(); crash = Synth.Crash(); hiss = Synth.Hiss(); hum = Synth.Hum(); drag = Synth.Drag();
+            thud = Synth.Thud(); buzz = Synth.Buzz(); grind = Synth.Grind(); crash = Synth.Crash(); hiss = Synth.Hiss(); hum = Synth.Hum(); drag = Synth.Drag(); whoosh = Synth.Whoosh(); sizzle = Synth.Sizzle();
         }
 
 #if UNITY_EDITOR
@@ -137,7 +140,7 @@ namespace DeadFlock.GameRoom
             var seat = room.SeatAt(victim);
             var bird = room.BirdAt(victim);
             dead.Add(victim);
-            if (victimIsMe) StartCoroutine(FirstPerson(card == CardKind.Special ? 7f : card == CardKind.RareDanger ? 4f : 2.4f));
+            if (victimIsMe) StartCoroutine(FirstPerson(card == CardKind.Special ? 7f : card == CardKind.RareDanger ? 4f : 3.8f));
             if (bird)   // 숨 쉬기·고개 기울이기 멈춤
             {
                 var idle = bird.GetComponent<PlaceholderIdle>(); if (idle) idle.enabled = false;
@@ -240,8 +243,224 @@ namespace DeadFlock.GameRoom
             }
         }
 
-        // 일반 위험 카드 (3초): 철컥 → 조명 깜빡이다 꺼짐 → 전기 불꽃이 번쩍일 때마다 몸이 경련 → 불이 켜지면 고개를 떨군 채 축 늘어져 있음
+        // 일반 위험 카드·선택 거부 (약 4.5초, 11/30 '새 구이'로 바꿈):
+        // 철컥 → 방이 어두워지고 의자 밑에서 불길이 화르륵 솟음 → 지글지글 소리, 탄 깃털이 흩날리고 몸부림치며 점점 검게 그을림
+        // → 불이 잦아들면 연기 속에 검게 그을린 몸이 고개를 떨군 채 늘어져 있음
         IEnumerator Normal(Transform seat, GameObject bird)
+        {
+            var b = bird ? new Body(bird) : null;
+            sfx.PlayOneShot(thud, 1f);
+            yield return new WaitForSeconds(0.25f);
+            yield return FadeRoom(0.35f, 0.35f);
+
+            var basePos = seat.position + Vector3.up * 0.1f;
+            var glow = MakePoint(basePos + Vector3.up * 0.5f + seat.forward * 0.15f, new Color(1f, 0.45f, 0.12f), 3.2f);
+            var fire = MakeFx("Flames", basePos, fireMat, fireColor: true);
+            var embers = MakeFx("Feathers", basePos + Vector3.up * 0.5f, smokeMat, feathers: true);
+            var smoke = MakeFx("Smoke", basePos + Vector3.up * 0.9f, smokeMat);
+            sfx.PlayOneShot(whoosh, 1f);
+            var loop = gameObject.AddComponent<AudioSource>();
+            loop.clip = sizzle; loop.loop = true; loop.spatialBlend = 0f; loop.volume = 0f; loop.outputAudioMixerGroup = sfx.outputAudioMixerGroup; loop.Play();
+
+            const float burn = 2.6f;
+            for (float t = 0; t < burn; t += Time.deltaTime)
+            {
+                float k = t / burn;
+                float up = Mathf.Clamp01(t / 0.35f);                         // 처음 0.35초 동안 확 타오름
+                SetRate(fire, 160f * up); SetRate(embers, 18f * up); SetRate(smoke, 10f * k);
+                glow.intensity = (2.2f + Mathf.PerlinNoise(t * 9f, 0.3f) * 1.6f) * up;
+                loop.volume = 0.8f * up;
+                Char(bird, k * 0.8f);   // 11/30: 치킨 통구이처럼 노릇하게
+                // 몸부림: 벨트에 묶인 채 점점 심하게 → 끝으로 갈수록 힘이 빠짐
+                float thrash = Mathf.Sin(k * Mathf.PI) * (k < 0.75f ? 1f : (1f - k) * 4f);
+                if (b != null) b.Pose(Mathf.Sin(t * 19f) * 7f * thrash + Mathf.Lerp(0f, 14f, k), Mathf.Sin(t * 14f) * 8f * thrash,
+                                      new Vector3(Mathf.Sin(t * 23f) * 16f * thrash - 15f * thrash + 20f * k, 0, Mathf.Sin(t * 11f) * 18f * thrash),
+                                      Random.insideUnitSphere * 0.012f * thrash);
+                yield return null;
+            }
+
+            // 통닭 모델이 연결돼 있으면: 연기가 확 덮였다 걷히면 새 대신 의자 위에 통닭 (11/30 "죽으면 통닭이 된다")
+            GameObject chicken = null;
+            if (roastChicken && bird)
+            {
+                smoke.Emit(45);
+                sfx.PlayOneShot(whoosh, 0.6f);
+                yield return new WaitForSeconds(0.25f);
+                bird.SetActive(false);
+                chicken = SpawnChicken(seat);
+            }
+            // 불이 잦아듦 → 연기만 남음
+            else
+            {
+                if (b != null) StartCoroutine(Slump(b, 26f, 7f, new Vector3(55f, 0, 15f), 0.5f, 14f, 0f, new Vector3(20f, 0, 0)));
+                if (bird) CloseEyes(bird);
+            }
+            for (float t = 0; t < 0.8f; t += Time.deltaTime)
+            {
+                float k = t / 0.8f;
+                SetRate(fire, 160f * (1 - k)); SetRate(embers, 0f); SetRate(smoke, Mathf.Lerp(10f, 22f, k));
+                glow.intensity = Mathf.Lerp(3f, 0.25f, k);
+                loop.volume = 0.8f * (1 - k);
+                if (!chicken) Char(bird, Mathf.Lerp(0.8f, 0.92f, k));
+                yield return null;
+            }
+            if (chicken) StartCoroutine(Steam(chicken.transform.position + Vector3.up * 0.2f, 6f));
+            loop.Stop(); Destroy(loop);
+            sfx.PlayOneShot(hiss, 0.5f);
+            SetRate(fire, 0f);
+            StartCoroutine(FadeOutFx(glow, smoke, 4f));
+            Destroy(fire.gameObject, 2f); Destroy(embers.gameObject, 3f);
+            yield return FadeRoom(1f, 0.9f);
+        }
+
+        // 몸을 검게 그을림 (k: 0 = 원래 색, 1 = 숯처럼 검게). 가슴 번호 글자는 건드리지 않음.
+        readonly Dictionary<Renderer, Color[]> charBase = new Dictionary<Renderer, Color[]>();
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), SmoothId = Shader.PropertyToID("_Smoothness");
+        void Char(GameObject bird, float k)
+        {
+            if (!bird) return;
+            var burnt = new Color(0.66f, 0.34f, 0.11f);   // 통닭처럼 노릇한 황금 갈색 (11/30)
+            foreach (var r in bird.GetComponentsInChildren<Renderer>())
+            {
+                if (r.GetComponent<TextMesh>() || r is ParticleSystemRenderer) continue;
+                var mats = r.sharedMaterials;
+                if (!charBase.TryGetValue(r, out var baseCols))
+                {
+                    baseCols = new Color[mats.Length];
+                    for (int i = 0; i < mats.Length; i++) baseCols[i] = mats[i] && mats[i].HasProperty(BaseColorId) ? mats[i].GetColor(BaseColorId) : Color.white;
+                    charBase[r] = baseCols;
+                }
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var mpb = new MaterialPropertyBlock();
+                    r.GetPropertyBlock(mpb, i);
+                    var c = Color.Lerp(baseCols[i], burnt, k); c.a = baseCols[i].a;
+                    mpb.SetColor(BaseColorId, c);
+                    if (mats[i] && mats[i].HasProperty(SmoothId)) mpb.SetFloat(SmoothId, Mathf.Lerp(mats[i].GetFloat(SmoothId), 0.72f, k));   // 기름기 도는 윤기
+                    r.SetPropertyBlock(mpb, i);
+                }
+            }
+        }
+
+        // 불길·탄 깃털·연기 입자 (재질은 GameRoom 장면에 연결된 fireMat / smokeMat)
+        ParticleSystem MakeFx(string name, Vector3 pos, Material mat, bool fireColor = false, bool feathers = false)
+        {
+            var go = new GameObject(name); go.transform.SetParent(transform, true); go.transform.position = pos;
+            go.transform.rotation = Quaternion.LookRotation(Vector3.up);   // 입자는 위로
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main; main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = 600; main.playOnAwake = false;
+            var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Box;
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var size = ps.sizeOverLifetime; size.enabled = true;
+            var em = ps.emission; em.rateOverTime = 0f;
+            if (fireColor)
+            {
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.9f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 1.6f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.18f, 0.38f);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                shape.scale = new Vector3(0.55f, 0.55f, 0.05f);
+                col.color = new Gradient
+                {
+                    colorKeys = new[] { new GradientColorKey(new Color(1f, 0.85f, 0.4f), 0f), new GradientColorKey(new Color(1f, 0.4f, 0.08f), 0.45f), new GradientColorKey(new Color(0.5f, 0.06f, 0.02f), 1f) },
+                    alphaKeys = new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(0.7f, 0.6f), new GradientAlphaKey(0f, 1f) }
+                };
+                size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.3f));
+                var noise = ps.noise; noise.enabled = true; noise.strength = 0.6f; noise.frequency = 1.5f;
+            }
+            else if (feathers)
+            {
+                main.startLifetime = new ParticleSystem.MinMaxCurve(1.2f, 2.2f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.6f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.06f);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                main.gravityModifier = 0.05f;
+                main.startColor = new Color(0.12f, 0.1f, 0.09f);
+                shape.scale = new Vector3(0.45f, 0.45f, 0.4f);
+                col.color = new Gradient
+                {
+                    colorKeys = new[] { new GradientColorKey(new Color(1f, 0.55f, 0.2f), 0f), new GradientColorKey(Color.white, 0.25f), new GradientColorKey(Color.white, 1f) },
+                    alphaKeys = new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) }
+                };
+                size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.7f));
+                var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-4f, 4f);
+                var noise = ps.noise; noise.enabled = true; noise.strength = 0.8f; noise.frequency = 0.8f;
+            }
+            else
+            {
+                main.startLifetime = new ParticleSystem.MinMaxCurve(2f, 3.2f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.55f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.6f);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                main.startColor = new Color(0.22f, 0.21f, 0.2f);
+                shape.scale = new Vector3(0.45f, 0.45f, 0.2f);
+                col.color = new Gradient
+                {
+                    colorKeys = new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    alphaKeys = new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.55f, 0.2f), new GradientAlphaKey(0f, 1f) }
+                };
+                size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.8f, 1f, 2.4f));
+                var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-0.5f, 0.5f);
+            }
+            var pr = go.GetComponent<ParticleSystemRenderer>();
+            pr.sharedMaterial = mat; pr.renderMode = ParticleSystemRenderMode.Billboard;
+            pr.sortingFudge = fireColor ? 0f : 1f;
+            ps.Play();
+            return ps;
+        }
+
+        static void SetRate(ParticleSystem ps, float r) { if (!ps) return; var em = ps.emission; em.rateOverTime = r; }
+
+        // 의자 위에 통닭을 놓는다: 모델 크기와 상관없이 폭 0.55m 로 맞추고, 앉는 판 위(바닥에서 약 0.5m)에 얹음
+        GameObject SpawnChicken(Transform seat)
+        {
+            var c = Instantiate(roastChicken);
+            c.name = "RoastChicken";
+            c.transform.rotation = Quaternion.LookRotation(seat.forward);
+            c.transform.localScale = Vector3.one;
+            var rs = c.GetComponentsInChildren<Renderer>();
+            if (rs.Length > 0)
+            {
+                var bb = rs[0].bounds; foreach (var r in rs) bb.Encapsulate(r.bounds);
+                float s = 0.55f / Mathf.Max(0.001f, Mathf.Max(bb.size.x, bb.size.z));
+                c.transform.localScale = Vector3.one * s;
+                bb = rs[0].bounds; foreach (var r in rs) bb.Encapsulate(r.bounds);
+                var seatTop = seat.position + Vector3.up * chickenSeatHeight;
+                c.transform.position += seatTop - new Vector3(bb.center.x, bb.min.y, bb.center.z);
+            }
+            c.transform.SetParent(seat, true);
+            return c;
+        }
+
+        // 갓 구운 통닭에서 피어오르는 김
+        IEnumerator Steam(Vector3 pos, float time)
+        {
+            var ps = MakeFx("Steam", pos, smokeMat);
+            var main = ps.main; main.startColor = new Color(0.85f, 0.85f, 0.82f); main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.25f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.35f);
+            var sh = ps.shape; sh.scale = new Vector3(0.3f, 0.3f, 0.05f);
+            for (float t = 0; t < time; t += Time.deltaTime) { SetRate(ps, 8f * (1f - t / time)); yield return null; }
+            SetRate(ps, 0f);
+            Destroy(ps.gameObject, 3.5f);
+        }
+
+        IEnumerator FadeOutFx(Light glow, ParticleSystem smoke, float time)
+        {
+            float g0 = glow ? glow.intensity : 0f;
+            for (float t = 0; t < time; t += Time.deltaTime)
+            {
+                float k = t / time;
+                if (glow) glow.intensity = g0 * (1 - k);
+                SetRate(smoke, 22f * (1 - k));
+                yield return null;
+            }
+            if (glow) Destroy(glow.gameObject);
+            if (smoke) Destroy(smoke.gameObject, 3.5f);
+        }
+
+        // (예전 일반 처형: 전기 경련 3초 — 11/30 '새 구이'로 바꾸면서 쓰지 않음)
+        IEnumerator NormalElectric(Transform seat, GameObject bird)
         {
             var b = bird ? new Body(bird) : null;
             sfx.PlayOneShot(thud, 1f);
@@ -461,6 +680,31 @@ namespace DeadFlock.GameRoom
 
             // 압력이 빠지는 '쉬익'
             public static AudioClip Hiss() => Make("Hiss", 1.5f, (t, r) => N(r) * Mathf.Exp(-t * 2.2f) * Mathf.Clamp01(t * 30f) * 0.35f, 25);
+
+            // 불이 확 붙는 '화르륵'
+            public static AudioClip Whoosh()
+            {
+                float lp = 0f;
+                return Make("Whoosh", 1.2f, (t, r) =>
+                {
+                    lp += (N(r) - lp) * Mathf.Lerp(0.05f, 0.4f, Mathf.Clamp01(t * 3f));
+                    return lp * 1.6f * Mathf.Clamp01(t * 12f) * Mathf.Exp(-t * 2.2f)
+                         + Mathf.Sin(2 * Mathf.PI * 45f * t) * Mathf.Exp(-t * 5f) * 0.4f;
+                }, 28);
+            }
+
+            // 고기가 구워지는 '지글지글' + 장작 타닥 (반복)
+            public static AudioClip Sizzle()
+            {
+                float hp = 0f, prev = 0f;
+                return Make("Sizzle", 2f, (t, r) =>
+                {
+                    float n = N(r); hp = 0.85f * (hp + n - prev); prev = n;          // 높은 '쏴아' 소리
+                    float pop = r.NextDouble() < 0.0016 ? N(r) * 0.9f : 0f;          // 타닥
+                    float flutter = 0.6f + 0.4f * Mathf.Sin(2 * Mathf.PI * 9f * t + Mathf.Sin(t * 21f));
+                    return hp * 0.35f * flutter + pop;
+                }, 29);
+            }
 
             // 무거운 것이 바닥에 끌려가는 소리
             public static AudioClip Drag()

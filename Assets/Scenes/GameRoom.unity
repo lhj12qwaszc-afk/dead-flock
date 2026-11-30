@@ -4534,6 +4534,8 @@ MonoBehaviour:
   room: {fileID: 1458970087}
   spectatorPoint: {fileID: 0}
   blood: {fileID: 2100000, guid: e1771ce2485e78f498fc97078aea3875, type: 2}
+  fireMat: {fileID: 2100000, guid: 53c703b07ff345d419ec123e4bd13ec0, type: 2}
+  smokeMat: {fileID: 2100000, guid: 45b95203aef6f1c4fbab6e7ef07c12fb, type: 2}
 --- !u!114 &1458970086
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4556,6 +4558,7 @@ MonoBehaviour:
   - {fileID: 2800000, guid: ed6e1ef922d35f74b9cd6e70b41af51b, type: 3}
   - {fileID: 2800000, guid: c94eee575d96c14468124537450d0434, type: 3}
   - {fileID: 2800000, guid: 314c20777df53fe43a70d28dec30a1bb, type: 3}
+  - {fileID: 2800000, guid: 3f4de6803ca48104dba3095329795887, type: 3}
   hudIcons:
   - {fileID: 2800000, guid: dfa617af2b9189e46b0ee76ee6884c7a, type: 3}
   - {fileID: 2800000, guid: dbc40524a32131e4791fe296b1a6696f, type: 3}

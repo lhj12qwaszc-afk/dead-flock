@@ -14,7 +14,7 @@ namespace DeadFlock.GameRoom
 {
     /// <summary>
     /// 게임 방 테이블에서 카드 규칙(CardGame)을 실제로 진행한다.
-    /// - 테이블 가운데에 카드 3장을 깔고, 차례·지목·고르기·거부·특수 카드 도전을 진행
+    /// - 테이블 가운데에 카드 5장을 깔고, 차례·지목·고르기·거부·특수 카드 도전을 진행
     /// - 화면 왼쪽 위에 모두의 체력·거부권, 위쪽 가운데에 지금 상황 안내
     /// - 온라인: 방장이 심판(GameNet). 오프라인(방 없이 씬을 켬): 나 + 컴퓨터 플레이어
 
@@ -27,7 +27,7 @@ namespace DeadFlock.GameRoom
         public Font UiFont => font;
         [SerializeField] Material cardBack;
         [SerializeField] Material cardFace;
-        [SerializeField] Texture2D[] faceTextures;   // 앞면 그림: 안전, 위험, 희귀 위험, 특수 (CardKind 순서)
+        [SerializeField] Texture2D[] faceTextures;   // 앞면 그림: 안전, 위험, 희귀 위험, 특수, 회복 (CardKind 순서)
         [SerializeField] Texture2D[] hudIcons;       // 참가자 목록: 체력 있음, 체력 없음, 거부권, 차례, 지목됨, 탈락
         [SerializeField] Transform tableCenter;
         [SerializeField] float tableHeight = 0.834f;
@@ -198,7 +198,7 @@ namespace DeadFlock.GameRoom
             int atk = game.Attacker;
             ResetCards();
             RefreshRows();
-            // 공격자만 3장의 앞면을 본다 (이 화면 주인이 공격자일 때만 앞면을 보여 줌)
+            // 공격자만 5장의 앞면을 본다 (이 화면 주인이 공격자일 때만 앞면을 보여 줌)
             if (atk == me) for (int i = 0; i < cards.Length; i++) Flip(i, true, 0.35f);
 
             // 1) 지목
@@ -325,6 +325,11 @@ namespace DeadFlock.GameRoom
                 }
                 zoomedCard = -1;
             }
+
+            // 결과가 나온 뒤 남은 카드도 모두 앞면으로 — 이번 턴에 어떤 카드들이 있었는지 모두에게 공개 (11/29 테스트 피드백)
+            bool revealed = false;
+            for (int i = 0; i < cards.Length; i++) if (!faceUp[i]) { Flip(i, true, 0.7f); revealed = true; }
+            if (revealed) yield return new WaitForSeconds(1.1f);
             RefreshRows();
 
             // 4) 특수 카드: 진실·거짓 도전
@@ -477,12 +482,13 @@ namespace DeadFlock.GameRoom
             CardKind.Danger => $"위험 카드. {Name(tgt)} 체력 1칸을 잃었습니다.",
             CardKind.RareDanger => $"희귀 위험 카드. {Name(tgt)} 체력 2칸을 잃었습니다.",
             CardKind.Special => "특수 카드…",
+            CardKind.Heal => o.Healed > 0 ? $"회복 카드. {Name(tgt)} 체력 1칸을 되찾았습니다." : $"회복 카드. 체력이 가득 차 있어 {Name(tgt)} 그대로입니다.",
             _ => ""
         };
 
         static string KindName(CardKind k) => k switch
         {
-            CardKind.Safe => "안전", CardKind.Danger => "위험", CardKind.RareDanger => "희귀 위험", _ => "특수"
+            CardKind.Safe => "안전", CardKind.Danger => "위험", CardKind.RareDanger => "희귀 위험", CardKind.Heal => "회복", _ => "특수"
         };
 
         static Color KindColor(CardKind k) => k switch
@@ -490,6 +496,7 @@ namespace DeadFlock.GameRoom
             CardKind.Safe => new Color(0.78f, 0.75f, 0.64f),
             CardKind.Danger => new Color(0.55f, 0.08f, 0.06f),
             CardKind.RareDanger => new Color(0.75f, 0.28f, 0.04f),
+            CardKind.Heal => new Color(0.12f, 0.4f, 0.18f),
             _ => new Color(0.22f, 0.08f, 0.3f)
         };
 
@@ -497,7 +504,8 @@ namespace DeadFlock.GameRoom
 
         // ───────────────────────── 카드 3D ─────────────────────────
 
-        static readonly float[] Slots = { -0.27f, 0f, 0.27f };
+        // 카드 5장이 테이블(지름 1.3m) 가운데 가로로 나란히 — 카드 폭 0.17m, 간격 0.035m (11/30: 3장 → 5장)
+        static readonly float[] Slots = { -0.41f, -0.205f, 0f, 0.205f, 0.41f };
 
         int viewSeat = -1;   // 관전 중 남의 자리 시점이면 그 자리, 아니면 -1 (내 자리)
 

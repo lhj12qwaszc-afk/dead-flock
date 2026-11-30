@@ -176,14 +176,36 @@ namespace DeadFlock.GameRoom
             if (fade) fade.FadeIn(1.2f);
             yield return new WaitForSeconds(0.8f);
 
-            const float walk = 1.6f;
+            // 1) 의자 바로 뒤까지 걷기 — 걸은 거리에 맞춰 발걸음 흔들림(위아래 + 좌우 살짝), 시선은 테이블 쪽 그대로
+            //    (11/29 테스트 피드백 "걷는 게 이상하다": 예전엔 걸으면서 동시에 키가 줄어 미끄러지듯 보였음)
+            var center = new Vector3(0, 0.85f, 0);
+            var front = seat.position - seat.forward * 0.25f + Vector3.up * 1.62f;
+            var right = Vector3.Cross(Vector3.up, seat.forward).normalized;
+            const float walk = 2.0f, stride = 0.42f;
+            float dist = Vector3.Distance(standPos, front);
             for (float t = 0; t < walk; t += Time.deltaTime)
             {
-                float k = Mathf.SmoothStep(0, 1, t / walk);
-                var p = Vector3.Lerp(standPos, eye, k);
-                p.y += Mathf.Sin(k * Mathf.PI * 3f) * 0.025f * (1 - k);   // 걸음 흔들림
-                if (k > 0.65f) p.y -= Mathf.Sin((k - 0.65f) / 0.35f * Mathf.PI) * 0.06f; // 앉을 때 살짝 푹
-                playerCamera.transform.SetPositionAndRotation(p, Quaternion.Slerp(standRot, look, k));
+                float s = Mathf.SmoothStep(0, 1, t / walk);
+                var p = Vector3.Lerp(standPos, front, s);
+                float steps = s * dist / stride;                       // 지금까지 몇 걸음
+                float amp = Mathf.Sin(s * Mathf.PI);                   // 출발·멈출 때는 흔들림 작게
+                p.y -= Mathf.Abs(Mathf.Sin(steps * Mathf.PI)) * 0.022f * amp;
+                p += right * Mathf.Sin(steps * Mathf.PI) * 0.010f * amp;
+                var r = Quaternion.LookRotation((center - p).normalized);
+                playerCamera.transform.SetPositionAndRotation(p, Quaternion.Slerp(standRot, r, Mathf.Clamp01(t / 0.6f)));
+                yield return null;
+            }
+
+            // 2) 멈춰서 의자에 앉기 — 천천히 내려가다 마지막에 살짝 푹 꺼졌다 올라옴
+            var fromRot = playerCamera.transform.rotation;
+            const float sit = 1.0f;
+            for (float t = 0; t < sit; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / sit);
+                var p = Vector3.Lerp(front, eye, k);
+                p.y -= Mathf.Sin(Mathf.Clamp01((t / sit - 0.6f) / 0.4f) * Mathf.PI) * 0.035f;
+                var dip = Quaternion.AngleAxis(Mathf.Sin(k * Mathf.PI) * 6f, Vector3.Cross(Vector3.up, look * Vector3.forward).normalized);   // 앉을 때 고개를 살짝 숙였다 듦
+                playerCamera.transform.SetPositionAndRotation(p, dip * Quaternion.Slerp(fromRot, look, k));
                 yield return null;
             }
             playerCamera.transform.SetPositionAndRotation(eye, look);
