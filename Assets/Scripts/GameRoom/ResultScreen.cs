@@ -18,7 +18,7 @@ namespace DeadFlock.GameRoom
     /// </summary>
     public class ResultScreen : MonoBehaviour
     {
-        public struct Row { public string Number; public bool Me, Alive; public string Record; }
+        public struct Row { public string Number; public bool Me, Alive; public string Record; public string Cards; }   // Cards: 걸린 카드 횟수 (안전 제외)
 
         static readonly Color Green = new Color(0.36f, 1f, 0.5f);
         static readonly Color Dim = new Color(0.2f, 0.62f, 0.32f);
@@ -97,7 +97,8 @@ namespace DeadFlock.GameRoom
         }
 
         // 한 줄 = 칸 여러 개 (칸마다 시작 위치가 정해져 있어 글자 폭이 달라도 줄이 맞음)
-        static readonly float[] Cols = { 0f, 440f, 680f };
+        // 수감 번호 | 상태 | 기록 | 걸린 카드 (11/30: 걸린 카드 칸 추가 → 앞 칸들을 조금 당김)
+        static readonly float[] Cols = { 0f, 360f, 540f, 1110f };
 
         IEnumerator TypeOut(IList<Row> rows, string roomNumber)
         {
@@ -109,11 +110,11 @@ namespace DeadFlock.GameRoom
                 (new[] { rule }, Dim, 26),
                 (new[] { $"수감 기록 조회 — 대기실 {(string.IsNullOrEmpty(roomNumber) ? "--" : roomNumber)}" }, Green, 56),
                 (new[] { "" }, Green, 14),
-                (new[] { "수감 번호", "상태", "기록" }, Dim, 38),
+                (new[] { "수감 번호", "상태", "기록", "걸린 카드" }, Dim, 38),
                 (new[] { rule }, Dim, 26),
             };
             foreach (var r in rows)
-                lines.Add((new[] { r.Number + (r.Me && r.Number != "나" ? " (나)" : ""), r.Alive ? "생존" : "탈락", r.Record }, r.Alive ? Green : Dim, 48));
+                lines.Add((new[] { r.Number + (r.Me && r.Number != "나" ? " (나)" : ""), r.Alive ? "생존" : "탈락", r.Record, r.Cards ?? "" }, r.Alive ? Green : Dim, 48));
             lines.Add((new[] { rule }, Dim, 26));
             lines.Add((new[] { "기록 끝. 다음 행동을 선택하십시오." }, Green, 38));
 
@@ -124,7 +125,8 @@ namespace DeadFlock.GameRoom
                 for (int k = 0; k < cells.Length; k++)
                 {
                     float x = cells.Length == 3 && k == 2 && cells[1] == "" ? 1100f : Cols[Mathf.Min(k, Cols.Length - 1)];
-                    var t = Label(row, new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(1560 - x, size + 12), size, TextAnchor.MiddleLeft, c);
+                    int sz = k == 3 ? Mathf.RoundToInt(size * (size >= 48 ? 0.62f : 0.8f)) : size;   // 걸린 카드 칸은 작은 글씨
+                    var t = Label(row, new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(1560 - x, size + 12), sz, TextAnchor.MiddleLeft, c);
                     string text = cells[k];
                     for (int i = 0; i <= text.Length; i += 2) { t.text = text.Substring(0, i) + "█"; yield return null; }
                     t.text = text;

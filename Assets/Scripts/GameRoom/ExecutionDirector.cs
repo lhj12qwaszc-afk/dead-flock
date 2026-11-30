@@ -141,6 +141,7 @@ namespace DeadFlock.GameRoom
             var bird = room.BirdAt(victim);
             dead.Add(victim);
             if (victimIsMe) StartCoroutine(FirstPerson(card == CardKind.Special ? 7f : card == CardKind.RareDanger ? 4f : 3.8f));
+            if (victimIsMe && VoiceChat.Instance) VoiceChat.Instance.BecomeGhost();   // 음성 채팅: 유령끼리만 들리는 채널로
             if (bird)   // 숨 쉬기·고개 기울이기 멈춤
             {
                 var idle = bird.GetComponent<PlaceholderIdle>(); if (idle) idle.enabled = false;
@@ -258,6 +259,7 @@ namespace DeadFlock.GameRoom
             var fire = MakeFx("Flames", basePos, fireMat, fireColor: true);
             var embers = MakeFx("Feathers", basePos + Vector3.up * 0.5f, smokeMat, feathers: true);
             var smoke = MakeFx("Smoke", basePos + Vector3.up * 0.9f, smokeMat);
+            var bodyFire = MakeBodyFire(bird);   // 몸 전체에서 솟는 불꽃 (11/30)
             sfx.PlayOneShot(whoosh, 1f);
             var loop = gameObject.AddComponent<AudioSource>();
             loop.clip = sizzle; loop.loop = true; loop.spatialBlend = 0f; loop.volume = 0f; loop.outputAudioMixerGroup = sfx.outputAudioMixerGroup; loop.Play();
@@ -268,6 +270,8 @@ namespace DeadFlock.GameRoom
                 float k = t / burn;
                 float up = Mathf.Clamp01(t / 0.35f);                         // 처음 0.35초 동안 확 타오름
                 SetRate(fire, 160f * up); SetRate(embers, 18f * up); SetRate(smoke, 10f * k);
+                float spread = Mathf.Clamp01((t - 0.2f) / 0.6f);              // 의자 밑에서 붙은 불이 0.6초 만에 온몸으로 번짐
+                foreach (var bf in bodyFire) SetRate(bf.ps, bf.rate * spread);
                 glow.intensity = (2.2f + Mathf.PerlinNoise(t * 9f, 0.3f) * 1.6f) * up;
                 loop.volume = 0.8f * up;
                 Char(bird, k * 0.8f);   // 11/30: 치킨 통구이처럼 노릇하게
@@ -286,6 +290,8 @@ namespace DeadFlock.GameRoom
                 smoke.Emit(45);
                 sfx.PlayOneShot(whoosh, 0.6f);
                 yield return new WaitForSeconds(0.25f);
+                foreach (var bf in bodyFire) if (bf.ps) Destroy(bf.ps.gameObject);
+                bodyFire.Clear();
                 bird.SetActive(false);
                 chicken = SpawnChicken(seat);
             }
@@ -299,6 +305,7 @@ namespace DeadFlock.GameRoom
             {
                 float k = t / 0.8f;
                 SetRate(fire, 160f * (1 - k)); SetRate(embers, 0f); SetRate(smoke, Mathf.Lerp(10f, 22f, k));
+                foreach (var bf in bodyFire) SetRate(bf.ps, bf.rate * (1 - k));
                 glow.intensity = Mathf.Lerp(3f, 0.25f, k);
                 loop.volume = 0.8f * (1 - k);
                 if (!chicken) Char(bird, Mathf.Lerp(0.8f, 0.92f, k));
@@ -310,6 +317,7 @@ namespace DeadFlock.GameRoom
             SetRate(fire, 0f);
             StartCoroutine(FadeOutFx(glow, smoke, 4f));
             Destroy(fire.gameObject, 2f); Destroy(embers.gameObject, 3f);
+            foreach (var bf in bodyFire) { SetRate(bf.ps, 0f); if (bf.ps) Destroy(bf.ps.gameObject, 1.5f); }
             yield return FadeRoom(1f, 0.9f);
         }
 
@@ -411,6 +419,30 @@ namespace DeadFlock.GameRoom
         }
 
         static void SetRate(ParticleSystem ps, float r) { if (!ps) return; var em = ps.emission; em.rateOverTime = r; }
+
+        // 새의 몸(옷·머리·신발) 표면 곳곳에서 불꽃이 솟아오르게: 몸 부위마다 불꽃 입자를 하나씩, 크기에 맞춰 양을 정함
+        List<(ParticleSystem ps, float rate)> MakeBodyFire(GameObject bird)
+        {
+            var list = new List<(ParticleSystem, float)>();
+            if (!bird || !fireMat) return list;
+            foreach (var smr in bird.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                if (!smr.enabled || !smr.sharedMesh) continue;
+                var ps = MakeFx("BodyFire", smr.bounds.center, fireMat, fireColor: true);
+                ps.transform.rotation = Quaternion.identity;
+                var main = ps.main;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.3f, 0.65f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.25f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.2f);
+                var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.SkinnedMeshRenderer; shape.skinnedMeshRenderer = smr;
+                shape.meshShapeType = ParticleSystemMeshShapeType.Triangle; shape.normalOffset = 0.01f;
+                var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+                vel.x = new ParticleSystem.MinMaxCurve(-0.05f, 0.05f); vel.y = new ParticleSystem.MinMaxCurve(0.6f, 1.2f); vel.z = new ParticleSystem.MinMaxCurve(-0.05f, 0.05f);   // 불꽃은 위로
+                float rate = Mathf.Clamp(smr.bounds.size.magnitude * 140f, 25f, 160f);
+                list.Add((ps, rate));
+            }
+            return list;
+        }
 
         // 의자 위에 통닭을 놓는다: 모델 크기와 상관없이 폭 0.55m 로 맞추고, 앉는 판 위(바닥에서 약 0.5m)에 얹음
         GameObject SpawnChicken(Transform seat)

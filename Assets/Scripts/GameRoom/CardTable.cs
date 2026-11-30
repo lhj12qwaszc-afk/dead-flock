@@ -128,16 +128,29 @@ namespace DeadFlock.GameRoom
             // 기획 82~97번: 수감 기록 결과 화면
             var rows = new List<ResultScreen.Row>
             {
-                new ResultScreen.Row { Number = room.LabelOf(w), Me = w == me, Alive = true, Record = "최후의 생존자" }
+                new ResultScreen.Row { Number = room.LabelOf(w), Me = w == me, Alive = true, Record = "최후의 생존자", Cards = CardsLine(w) }
             };
             for (int i = elimOrder.Count - 1; i >= 0; i--)   // 마지막에 탈락한 사람부터 (기획 88번)
             {
                 int p = elimOrder[i];
-                rows.Add(new ResultScreen.Row { Number = room.LabelOf(p), Me = p == me, Alive = false, Record = $"{elimCause[p]} ({elimTurn[p]}턴)" });
+                rows.Add(new ResultScreen.Row { Number = room.LabelOf(p), Me = p == me, Alive = false, Record = $"{elimCause[p]} ({elimTurn[p]}턴)", Cards = CardsLine(p) });
             }
             var rsv = FindAnyObjectByType<RoomService>();
             gameObject.AddComponent<ResultScreen>().Show(font, rows, rsv != null && rsv.InRoom ? rsv.RoomNumber : "", MyId,
                 id => { int i = room.Order.ToList().IndexOf(id); return i < 0 ? "누군가" : i == me ? "당신" : room.LabelOf(i); });
+        }
+
+        // 사람마다 고른 카드 종류별 횟수 (결과 화면 '걸린 카드', 안전 카드는 빼고 보여 줌)
+        readonly Dictionary<int, int[]> pickCounts = new Dictionary<int, int[]>();
+        int[] PickCount(int p)
+        {
+            if (!pickCounts.TryGetValue(p, out var c)) pickCounts[p] = c = new int[System.Enum.GetValues(typeof(CardKind)).Length];
+            return c;
+        }
+        string CardsLine(int p)
+        {
+            var c = PickCount(p);
+            return $"위험 {c[(int)CardKind.Danger]}  희귀 {c[(int)CardKind.RareDanger]}  특수 {c[(int)CardKind.Special]}  회복 {c[(int)CardKind.Heal]}";
         }
 
         // 탈락 기록 (결과 화면용)
@@ -186,6 +199,7 @@ namespace DeadFlock.GameRoom
                 {
                     var e = net.Inbox.Dequeue();
                     if (ops.Contains(e.Op)) { got(e); yield break; }
+                    if (e.Op == NetOp.Shuffle) { if (GameNet.Apply(game, e)) yield return ShuffleAnim(); continue; }   // 지목당한 사람이 카드를 섞음
                     Debug.LogWarning($"[CardTable] 예상하지 못한 행동: {e}");
                 }
                 yield return null;
@@ -237,13 +251,22 @@ namespace DeadFlock.GameRoom
                 voice?.Play(HostVoice.Targeted);
                 while (true)
                 {
-                    statusText.text = $"{room.LabelOf(atk)}이(가) 당신을 지목했습니다. 카드 한 장을 고르세요.";
+                    statusText.text = $"{room.LabelOf(atk)}이(가) 당신을 지목했습니다. 카드 한 장을 고르세요." + (game.CanShuffle ? "  (고르기 전에 한 번 섞을 수 있습니다)" : "");
                     ClearButtons();
+                    bool shuffleAsked = false;
+                    if (game.CanShuffle) AddButton("카드 섞기", () => { if (!shuffleAsked) { shuffleAsked = true; net.Request(new NetEvent(NetOp.Shuffle, 0, MyId)); } });
                     if (game.CanRefuse) AddButton("선택 거부 (체력 1칸)", () => refused = true);
                     clickedCard = -1;
+                    bool reshown = false;
                     while (clickedCard < 0 && !refused)
                     {
                         if (PumpForfeit()) { ClearHover(); yield break; }
+                        if (net.Inbox.Count > 0 && net.Inbox.Peek().Op == NetOp.Shuffle)
+                        {
+                            ClearHover();
+                            if (GameNet.Apply(game, net.Inbox.Dequeue())) yield return ShuffleAnim();
+                            reshown = true; break;   // 섞기 버튼 없이 다시 고르기 화면
+                        }
                         HoverCards();
                         clickedCard = PollCardClick();
                         TakeButton()?.Invoke();
@@ -251,6 +274,7 @@ namespace DeadFlock.GameRoom
                     }
                     ClearHover();
                     if (refused) break;
+                    if (reshown) continue;
 
                     yield return ZoomIn(clickedCard);
                     statusText.text = "이 카드를 고르시겠습니까?";
@@ -281,6 +305,12 @@ namespace DeadFlock.GameRoom
                 if (Bot(tgt))
                 {
                     yield return new WaitForSeconds(Random.Range(1.8f, 3.2f));
+                    // 컴퓨터도 가끔(35%) 고르기 전에 카드를 섞음 — 섞기 연출은 아래 Await에서 모두 함께 봄
+                    if (room.IsBot(tgt) && game.CanShuffle && Random.value < 0.35f)
+                    {
+                        net.Request(new NetEvent(NetOp.Shuffle, 0, IdOf(tgt)));
+                        yield return new WaitForSeconds(1.6f);
+                    }
                     var p = game.Players[tgt];
                     bool refuse = room.IsBot(tgt) && game.CanRefuse && p.Hp >= 2 && Random.value < 0.15f;
                     net.Request(refuse ? new NetEvent(NetOp.Refuse, 0, IdOf(tgt)) : new NetEvent(NetOp.Pick, Random.Range(0, CardGame.HandSize), IdOf(tgt)));
@@ -290,6 +320,7 @@ namespace DeadFlock.GameRoom
             TurnOutcome o = null;
             yield return Await(e => o = e.Op == NetOp.Refuse ? game.Refuse() : game.Pick(e.A), NetOp.Pick, NetOp.Refuse);
             if (aborted) { if (zoomedCard >= 0) ResetCards(); yield break; }
+            if (!o.Refused && o.Card.HasValue) PickCount(tgt)[(int)o.Card.Value]++;   // 결과 화면 '걸린 카드' 기록
 
             // 3) 결과 공개 (모두에게 동시에, 기획 103번)
             if (o.Refused)
@@ -567,6 +598,43 @@ namespace DeadFlock.GameRoom
             }
         }
 
+        // 카드 섞기 연출 (11/30): 5장이 가운데로 모였다가 → 섞이는 소리 → 새 순서로 다시 펼쳐짐.
+        // 앞면을 보고 있던 공격자는 섞인 뒤에도 앞면 그대로(자리만 바뀜), 나머지는 뒷면 그대로.
+        IEnumerator ShuffleAnim()
+        {
+            statusText.text = $"{room.LabelOf(game.Target)}이(가) 카드를 섞습니다…";
+            var from = cards.Select(c => c.position).ToArray();
+            var c0 = new Vector3(tableCenter ? tableCenter.position.x : 0f, tableHeight, tableCenter ? tableCenter.position.z : 0f);
+            for (float t = 0; t < 0.35f; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / 0.35f);
+                for (int i = 0; i < cards.Length; i++) cards[i].position = Vector3.Lerp(from[i], c0 + Vector3.up * (0.004f * i + 0.02f * Mathf.Sin(k * Mathf.PI)), k);
+                yield return null;
+            }
+            // 모인 채로 몇 번 엇갈리며 섞임
+            for (int n = 0; n < 4; n++)
+            {
+                int a = Random.Range(0, cards.Length);
+                for (float t = 0; t < 0.12f; t += Time.deltaTime)
+                {
+                    float k = Mathf.Sin(t / 0.12f * Mathf.PI);
+                    cards[a].position = c0 + Vector3.up * 0.03f + Quaternion.Euler(0, cardYaw, 0) * Vector3.right * 0.12f * k * (n % 2 == 0 ? 1 : -1);
+                    yield return null;
+                }
+                cards[a].position = c0 + Vector3.up * 0.004f * a;
+            }
+            for (int i = 0; i < cards.Length; i++) ApplyFace(i);   // 섞인 순서대로 앞면 그림을 다시 입힘
+            var at = cards.Select(c => c.position).ToArray();
+            for (float t = 0; t < 0.4f; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / 0.4f);
+                for (int i = 0; i < cards.Length; i++) { cards[i].position = Vector3.Lerp(at[i], CardHome(i), k); cards[i].rotation = TableRot(faceUp[i]); }
+                yield return null;
+            }
+            for (int i = 0; i < cards.Length; i++) { cards[i].position = CardHome(i); cards[i].rotation = TableRot(faceUp[i]); }
+            statusText.text = $"{room.LabelOf(game.Target)}이(가) 카드를 섞었습니다.";
+        }
+
         void ResetCards()
         {
             for (int i = 0; i < cards.Length; i++)
@@ -576,6 +644,15 @@ namespace DeadFlock.GameRoom
                 c.rotation = Quaternion.Euler(0, cardYaw, 0);
                 c.localScale = Vector3.one;
                 faceUp[i] = false;
+                ApplyFace(i);
+            }
+        }
+
+        // i번째 자리 카드의 앞면 그림을 지금 규칙 상태(game.Cards[i])에 맞춤
+        void ApplyFace(int i)
+        {
+            {
+                var c = cards[i];
                 var kind = game.Cards[i];
                 var face = c.Find("Face");
                 var mpb = new MaterialPropertyBlock();
@@ -854,9 +931,20 @@ namespace DeadFlock.GameRoom
             // 차례 화살표 깜빡임
             if (rows == null || game == null) return;
             for (int i = 0; i < rows.Length && i < game.Players.Count; i++)
+            {
                 if (rows[i].mark.enabled && rows[i].mark.texture == Hud(3))
                     rows[i].mark.color = new Color(1, 1, 1, 0.65f + 0.35f * Mathf.Sin(Time.time * 4f));
+                // 음성 채팅: 말하는 사람 이름을 초록색으로 (11/30)
+                bool talk = speaking.Contains(i);
+                if (talk) rows[i].name.color = new Color(0.45f, 1f, 0.55f);
+                else if (wasSpeaking.Contains(i)) RefreshRows();
+            }
+            wasSpeaking.Clear(); wasSpeaking.UnionWith(speaking);
         }
+
+        readonly HashSet<int> speaking = new HashSet<int>(), wasSpeaking = new HashSet<int>();
+        /// <summary>음성 채팅에서 이 자리 사람이 말하는 중인지 (VoiceChat이 알려 줌).</summary>
+        public void SetSpeaking(int seat, bool on) { if (on) speaking.Add(seat); else speaking.Remove(seat); }
 
         void RefreshRows()
         {

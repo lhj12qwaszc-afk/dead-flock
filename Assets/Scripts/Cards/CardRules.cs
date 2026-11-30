@@ -104,7 +104,7 @@ namespace DeadFlock.Cards
         public void BeginTurn()
         {
             Turn++;
-            Target = -1; PickedIndex = -1; Claim = null;
+            Target = -1; PickedIndex = -1; Claim = null; ShuffledThisTurn = false;
             Deal();
             Phase = Phase.Targeting;
         }
@@ -136,6 +136,16 @@ namespace DeadFlock.Cards
 
         public bool CanTarget(int p) => Phase == Phase.Targeting && p != Attacker && p >= 0 && p < Players.Count && Players[p].Alive;
         public bool CanRefuse => Phase == Phase.Choosing && !Players[Target].VetoUsed;
+
+        /// <summary>지목당한 사람은 고르기 전에 카드를 한 번 섞을 수 있다 (지목될 때마다 1번, 11/30 추가). 공격자는 섞인 뒤에도 앞면을 본다.</summary>
+        public bool ShuffledThisTurn { get; private set; }
+        public bool CanShuffle => Phase == Phase.Choosing && !ShuffledThisTurn;
+        public void Shuffle()
+        {
+            if (!CanShuffle) throw new InvalidOperationException("지금은 카드를 섞을 수 없습니다.");
+            for (int i = HandSize - 1; i > 0; i--) { int j = rng.Next(i + 1); (Cards[i], Cards[j]) = (Cards[j], Cards[i]); }
+            ShuffledThisTurn = true;
+        }
 
         public void ChooseTarget(int p)
         {

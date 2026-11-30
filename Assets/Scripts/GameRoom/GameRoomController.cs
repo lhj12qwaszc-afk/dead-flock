@@ -50,6 +50,8 @@ namespace DeadFlock.GameRoom
         public AudioMixerGroup SfxGroup => sfxGroup;
         /// <summary>연출(CCTV 화면 등) 중에는 마우스로 고개를 못 돌리게.</summary>
         public bool LookLocked { get; set; }
+        /// <summary>탈락 후 유령 모드: 카메라를 SpectatorView가 직접 움직이므로 여기서 둘러보기를 하지 않음.</summary>
+        public bool GhostCam { get; set; }
         public Camera PlayerCamera => playerCamera;
 
         /// <summary>게임이 끝나 CCTV로 내 자리를 비출 때, 1인칭이라 없던 내 몸을 앉혀 둔다.</summary>
@@ -129,8 +131,13 @@ namespace DeadFlock.GameRoom
                 bird.name = "Player_" + (i + 1);
                 var num = bird.GetComponentInChildren<TextMesh>(true);
                 if (num) { num.text = labels[i]; num.GetComponent<MeshRenderer>().enabled = false; }   // 앉기 전엔 숨김
+                bird.AddComponent<HeadLook>().Setup();   // 그 사람이 둘러보는 방향대로 고개가 돌아감 (11/30)
                 birds.Add(bird);
             }
+            // 온라인: 다른 사람의 고개 방향을 받아 그 사람 새에 적용
+            onlineLook = room != null && room.InRoom;
+            if (onlineLook) GameNet.Instance.LookReceived += OnLookReceived;
+            if (onlineLook) VoiceChat.Create(this, room.Current?.Id);   // 음성 채팅 (생존자 채널부터)
 
             var mine = seatsRoot.GetChild(MySeat);
             var eye = mine.position + Vector3.up * eyeHeight - mine.forward * 0.05f;
@@ -220,11 +227,39 @@ namespace DeadFlock.GameRoom
 
         void Update()
         {
-            if (!Seated || LookLocked || Mouse.current == null || !Mouse.current.rightButton.isPressed) return;
-            var d = Mouse.current.delta.ReadValue() * lookSpeed;
-            yaw = Mathf.Clamp(yaw + d.x, -lookYaw, lookYaw);
-            pitch = Mathf.Clamp(pitch - d.y, -lookPitchUp, lookPitchDown);
-            playerCamera.transform.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * baseRot * Quaternion.AngleAxis(pitch, Vector3.right);
+            if (Seated && !LookLocked && !GhostCam && Mouse.current != null && Mouse.current.rightButton.isPressed)
+            {
+                var d = Mouse.current.delta.ReadValue() * lookSpeed;
+                yaw = Mathf.Clamp(yaw + d.x, -lookYaw, lookYaw);
+                pitch = Mathf.Clamp(pitch - d.y, -lookPitchUp, lookPitchDown);
+                playerCamera.transform.rotation = Quaternion.AngleAxis(yaw, Vector3.up) * baseRot * Quaternion.AngleAxis(pitch, Vector3.right);
+            }
+            SendLookIfChanged();
+        }
+
+        // ── 고개 방향 주고받기 (11/30): 내가 둘러보는 방향을 다른 사람 화면의 내 새에 보여 줌 ──
+        bool onlineLook;
+        float sentYaw, sentPitch, nextLookSend;
+        void SendLookIfChanged()
+        {
+            if (!onlineLook || !Seated || GhostCam) return;
+            if (Mathf.Abs(yaw - sentYaw) < 0.8f && Mathf.Abs(pitch - sentPitch) < 0.8f) return;
+            if (Time.unscaledTime < nextLookSend) return;
+            nextLookSend = Time.unscaledTime + 0.1f;   // 1초에 최대 10번
+            sentYaw = yaw; sentPitch = pitch;
+            GameNet.Instance.SendLook(order[MySeat], yaw, pitch);
+        }
+
+        void OnLookReceived(string id, float y, float p)
+        {
+            int i = order.IndexOf(id);
+            if (i < 0 || i == MySeat || i >= birds.Count || !birds[i]) return;
+            var hl = birds[i].GetComponent<HeadLook>(); if (hl) hl.SetTarget(y, p);
+        }
+
+        void OnDestroy()
+        {
+            if (onlineLook && GameNet.Instance) GameNet.Instance.LookReceived -= OnLookReceived;
         }
 
         // 손목 벨트가 잠기는 철컥 소리 (코드로 만듦)

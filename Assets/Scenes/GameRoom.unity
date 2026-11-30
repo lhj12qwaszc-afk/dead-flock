@@ -4536,6 +4536,8 @@ MonoBehaviour:
   blood: {fileID: 2100000, guid: e1771ce2485e78f498fc97078aea3875, type: 2}
   fireMat: {fileID: 2100000, guid: 53c703b07ff345d419ec123e4bd13ec0, type: 2}
   smokeMat: {fileID: 2100000, guid: 45b95203aef6f1c4fbab6e7ef07c12fb, type: 2}
+  roastChicken: {fileID: 0}
+  chickenSeatHeight: 0.5
 --- !u!114 &1458970086
 MonoBehaviour:
   m_ObjectHideFlags: 0

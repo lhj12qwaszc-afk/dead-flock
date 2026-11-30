@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace DeadFlock.Net
 {
-    public enum NetOp : byte { Start = 1, Target, Pick, Refuse, Claim, EndSpeak, Answer, Forfeit, Hello, VoteStart, Vote, VoteResult, Leave }
+    public enum NetOp : byte { Start = 1, Target, Pick, Refuse, Claim, EndSpeak, Answer, Forfeit, Hello, VoteStart, Vote, VoteResult, Leave, Shuffle }   // Shuffle: 지목당한 사람이 카드 섞기 (11/30)
 
     /// <summary>게임 중 주고받는 행동 하나. A의 뜻: 지목 자리 / 카드 번호 / 주장 종류 / 답(0 거짓, 1 진실, 2 시간 초과) / 시작 seed / 나간 자리.</summary>
     public struct NetEvent
@@ -31,7 +31,7 @@ namespace DeadFlock.Net
     /// </summary>
     public class GameNet : MonoBehaviour
     {
-        const string ReqMsg = "df.req", EvMsg = "df.ev";
+        const string ReqMsg = "df.req", EvMsg = "df.ev", LookMsg = "df.look";
 
         static GameNet instance;
         public static GameNet Instance => instance ? instance : Ensure();
@@ -129,7 +129,7 @@ namespace DeadFlock.Net
             switch (e.Op)
             {
                 case NetOp.Target: case NetOp.Claim: case NetOp.EndSpeak: return s == referee.Attacker;
-                case NetOp.Pick: case NetOp.Refuse: return s == referee.Target;
+                case NetOp.Pick: case NetOp.Refuse: case NetOp.Shuffle: return s == referee.Target;
                 case NetOp.Answer: return s == referee.Target && e.A != 2;
                 default: return false;   // Start / Forfeit는 방장만
             }
@@ -145,6 +145,7 @@ namespace DeadFlock.Net
                     case NetOp.Target: g.ChooseTarget(e.A); return true;
                     case NetOp.Pick: g.Pick(e.A); return true;
                     case NetOp.Refuse: g.Refuse(); return true;
+                    case NetOp.Shuffle: if (!g.CanShuffle) return false; g.Shuffle(); return true;
                     case NetOp.Claim: g.SetClaim((CardKind)e.A); return true;
                     case NetOp.EndSpeak: if (g.Phase != Phase.Speaking) return false; g.EndSpeaking(); return true;
                     case NetOp.Answer: g.Answer(e.A == 2 ? (bool?)null : e.A == 1); return true;
@@ -172,6 +173,7 @@ namespace DeadFlock.Net
                 registeredOn = nm.CustomMessagingManager;
                 registeredOn.RegisterNamedMessageHandler(ReqMsg, OnRequest);
                 registeredOn.RegisterNamedMessageHandler(EvMsg, OnEvent);
+                registeredOn.RegisterNamedMessageHandler(LookMsg, OnLook);
             }
 
             if (IsAuthority && voteOpen) CheckVote();
@@ -268,6 +270,37 @@ namespace DeadFlock.Net
         {
             if (!Online) return;
             SendTo(ReqMsg, NetworkManager.ServerClientId, e);
+        }
+
+        // ───────────── 고개 방향 (11/30): 둘러보는 방향을 다른 사람 화면의 내 새에 보여 줌 ─────────────
+        // 규칙과 상관없는 꾸밈 정보라 심판을 거치지 않고, 잃어버려도 되는 빠른 전송으로 보낸다.
+        // 참가자 → 방장 → 나머지 모두에게 전달.
+
+        /// <summary>다른 사람의 고개 방향을 받음 (플레이어 ID, 좌우 각도, 위아래 각도).</summary>
+        public event Action<string, float, float> LookReceived;
+
+        public void SendLook(string me, float yaw, float pitch)
+        {
+            if (!Online || nm.CustomMessagingManager == null || string.IsNullOrEmpty(me)) return;
+            if (nm.IsServer) { foreach (var id in nm.ConnectedClientsIds) if (id != NetworkManager.ServerClientId) SendLookTo(id, me, yaw, pitch); }
+            else SendLookTo(NetworkManager.ServerClientId, me, yaw, pitch);
+        }
+
+        void SendLookTo(ulong client, string who, float yaw, float pitch)
+        {
+            using var w = new FastBufferWriter(64, Allocator.Temp);
+            w.WriteValueSafe(who); w.WriteValueSafe((short)Mathf.RoundToInt(yaw * 10f)); w.WriteValueSafe((short)Mathf.RoundToInt(pitch * 10f));
+            nm.CustomMessagingManager.SendNamedMessage(LookMsg, client, w, NetworkDelivery.UnreliableSequenced);
+        }
+
+        void OnLook(ulong sender, FastBufferReader r)
+        {
+            r.ReadValueSafe(out string who); r.ReadValueSafe(out short y); r.ReadValueSafe(out short p);
+            float yaw = y / 10f, pitch = p / 10f;
+            LookReceived?.Invoke(who, yaw, pitch);
+            if (nm.IsServer)   // 방장: 보낸 사람 말고 나머지에게 전달
+                foreach (var id in nm.ConnectedClientsIds)
+                    if (id != NetworkManager.ServerClientId && id != sender) SendLookTo(id, who, yaw, pitch);
         }
 
         void SendTo(string msg, ulong client, NetEvent e)
