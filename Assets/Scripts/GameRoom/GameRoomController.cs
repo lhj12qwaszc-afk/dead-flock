@@ -60,7 +60,7 @@ namespace DeadFlock.GameRoom
             if (birds[MySeat]) { birds[MySeat].SetActive(true); return; }
             var b = Instantiate(birdPrefabs[BirdIndex(FindAnyObjectByType<RoomService>(), MySeat) % birdPrefabs.Length], seatsRoot.GetChild(MySeat));
             b.name = "Player_" + (MySeat + 1);
-            var num = b.GetComponentInChildren<TextMesh>(true); if (num) num.text = labels[MySeat];
+            var num = b.GetComponentInChildren<TextMesh>(true); if (num) DeadFlock.Characters.WorldText.SetFitted(num, labels[MySeat]);
             birds[MySeat] = b;
         }
 
@@ -130,7 +130,7 @@ namespace DeadFlock.GameRoom
                 var bird = Instantiate(birdPrefabs[BirdIndex(room, i) % birdPrefabs.Length], seat);
                 bird.name = "Player_" + (i + 1);
                 var num = bird.GetComponentInChildren<TextMesh>(true);
-                if (num) { num.text = labels[i]; num.GetComponent<MeshRenderer>().enabled = false; }   // 앉기 전엔 숨김
+                if (num) { DeadFlock.Characters.WorldText.SetFitted(num, labels[i]); num.GetComponent<MeshRenderer>().enabled = false; }   // 앉기 전엔 숨김
                 bird.AddComponent<HeadLook>().Setup();   // 그 사람이 둘러보는 방향대로 고개가 돌아감 (11/30)
                 birds.Add(bird);
             }
@@ -168,7 +168,7 @@ namespace DeadFlock.GameRoom
             if (room != null && room.InRoom)
             {
                 var p = room.Players.FirstOrDefault(x => x.Id == id);
-                if (p != null) return RoomService.NumberOf(p);
+                if (p != null) return RoomService.NameOf(p);
             }
             return "A-" + (100 + i * 137 % 899).ToString("000");
         }

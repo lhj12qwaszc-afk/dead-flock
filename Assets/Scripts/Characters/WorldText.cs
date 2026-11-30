@@ -42,6 +42,20 @@ namespace DeadFlock.Characters
 
         void OnRebuilt(Font f) { if (mat && tm && f == tm.font) mat.mainTexture = f.material.mainTexture; }
 
+        // 가슴 이름표에 글자를 넣되, 이름표 폭에 맞게 글자 크기를 줄인다 (11/30 닉네임).
+        // 원래 크기는 'A-237'(5칸) 기준. 한글은 영문·숫자보다 넓어서 1.7칸으로 셈.
+        [System.NonSerialized] float baseSize = -1f;
+        public static void SetFitted(TextMesh label, string text)
+        {
+            if (!label) return;
+            var wt = label.GetComponent<WorldText>();
+            float b = wt ? (wt.baseSize > 0 ? wt.baseSize : (wt.baseSize = label.characterSize)) : label.characterSize;
+            float units = 0f;
+            foreach (var c in text ?? "") units += c < 128 ? 1f : 1.7f;
+            label.characterSize = b * Mathf.Min(1f, 5.2f / Mathf.Max(1f, units));
+            label.text = text;
+        }
+
         void OnDestroy()
         {
             Font.textureRebuilt -= OnRebuilt;

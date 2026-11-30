@@ -99,6 +99,7 @@ namespace DeadFlock.Lobby
             MenuButtonFocus.MuteNextSelect = false;
             noticeText.text = "";
             BuildBirdPicker();
+            BuildNickField();
             if (passwordInput) { passwordInput.characterLimit = RoomService.PinLength; passwordInput.contentType = InputField.ContentType.Pin; }
             Refresh();
         }
@@ -339,7 +340,7 @@ namespace DeadFlock.Lobby
                 if (players != null)
                 {
                     var num = seat.GetComponentInChildren<TextMesh>(true);
-                    if (num) num.text = RoomService.NumberOf(players[i]);
+                    if (num) DeadFlock.Characters.WorldText.SetFitted(num, RoomService.NameOf(players[i]));
                 }
             }
         }
@@ -361,7 +362,7 @@ namespace DeadFlock.Lobby
                 var p = players[i];
                 bool isHost = room.IsHostPlayer(p), ready = RoomService.IsReady(p), me = p.Id == room.MyId;
                 string state = isHost ? "방장" : ready ? "준비 완료" : "대기 중";
-                t.text = $"{i + 1}번 · {RoomService.NumberOf(p)}{(me ? " (나)" : "")}\n{state}";
+                t.text = $"{i + 1}번 · {RoomService.NameOf(p)}{(me ? " (나)" : "")}\n{state}";
                 t.color = isHost ? new Color(0.95f, 0.75f, 0.35f) : ready ? new Color(0.55f, 0.9f, 0.55f) : Cream;
             }
         }
@@ -433,6 +434,42 @@ namespace DeadFlock.Lobby
             }
         }
 
+        // ───────────── 닉네임 칸 (11/30 지인 피드백) ─────────────
+        // 새 고르기 카드 위에 '닉네임' 입력칸. 입력을 마치면(Enter 또는 다른 곳 클릭) 저장하고 방 사람들에게 알림.
+        // 정한 닉네임은 벽 이름표·가슴 이름표·참가자 목록·결과 화면에 수감 번호 대신 나옴. 비우면 수감 번호.
+        InputField nickField;
+        void BuildNickField()
+        {
+            var font = readyLabel.font;
+            var parent = readyButton.transform.parent;
+            var go = new GameObject("NickField", typeof(RectTransform), typeof(Image), typeof(InputField));
+            var r = (RectTransform)go.transform; r.SetParent(parent, false);
+            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0f);
+            r.sizeDelta = new Vector2(330f, 54f); r.anchoredPosition = new Vector2(60f, 440f);
+            var bg = go.GetComponent<Image>(); bg.color = new Color(0.08f, 0.07f, 0.06f, 0.88f);
+            var ol = go.AddComponent<Outline>(); ol.effectColor = FrameIdle; ol.effectDistance = new Vector2(2, -2);
+
+            var text = MakeText(Child(r, "TextArea", new Vector2(14, 4), new Vector2(-14, -4)), font, 28, "");
+            text.alignment = TextAnchor.MiddleLeft; text.supportRichText = false; text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            var ph = MakeText(Child(r, "Placeholder", new Vector2(14, 4), new Vector2(-14, -4)), font, 24, $"닉네임 입력 (최대 {RoomService.NickMax}자)");
+            ph.alignment = TextAnchor.MiddleLeft; ph.color = new Color(0.85f, 0.8f, 0.72f, 0.4f);
+
+            var label = MakeText(Child(r, "Label", new Vector2(-150, 0), new Vector2(-340, 0)), font, 28, "닉네임");
+            label.alignment = TextAnchor.MiddleRight;
+
+            nickField = go.GetComponent<InputField>();
+            nickField.textComponent = text; nickField.placeholder = ph; nickField.targetGraphic = bg;
+            nickField.characterLimit = RoomService.NickMax; nickField.lineType = InputField.LineType.SingleLine;
+            nickField.text = RoomService.SavedNick;
+            nickField.onEndEdit.AddListener(async s =>
+            {
+                var clean = RoomService.CleanNick(s);
+                nickField.text = clean;
+                try { if (room != null) await room.SetNick(clean); else PlayerPrefs.SetString("df_nick", clean); } catch (System.Exception e) { Debug.LogWarning("[Lobby] 닉네임 저장 실패: " + e.Message); }
+                Click();
+            });
+        }
+
         static RectTransform Child(RectTransform parent, string name, Vector2 offMin, Vector2 offMax)
         {
             var r = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
@@ -476,7 +513,7 @@ namespace DeadFlock.Lobby
                 {
                     owner = room.BirdOwner(b);
                     mine = owner != null && owner == room.MyId;
-                    if (owner != null) foreach (var p in room.Players) if (p.Id == owner) ownerNum = RoomService.NumberOf(p);
+                    if (owner != null) foreach (var p in room.Players) if (p.Id == owner) ownerNum = RoomService.NameOf(p);
                 }
                 else mine = RoomService.OfflineBird == b;
                 bool taken = owner != null && !mine;

@@ -294,6 +294,29 @@ namespace DeadFlock.Net
 
         public IReadOnlyList<IReadOnlyPlayer> Players => Current?.Players ?? (IReadOnlyList<IReadOnlyPlayer>)Array.Empty<IReadOnlyPlayer>();
         public static string NumberOf(IReadOnlyPlayer p) => p.Properties.TryGetValue(KeyNumber, out var v) ? v.Value : "A-???";
+
+        // ---------- 닉네임 (11/30 지인 피드백: 번호 대신 직접 정한 이름) ----------
+        public const int NickMax = 8;
+        const string KeyNick = "nick", PrefNick = "df_nick";
+        /// <summary>이 컴퓨터에 저장된 내 닉네임 (없으면 빈 문자열).</summary>
+        public static string SavedNick => CleanNick(PlayerPrefs.GetString(PrefNick, ""));
+        /// <summary>화면에 보일 이름: 닉네임이 있으면 닉네임, 없으면 수감 번호.</summary>
+        public static string NameOf(IReadOnlyPlayer p) =>
+            p.Properties.TryGetValue(KeyNick, out var v) && !string.IsNullOrWhiteSpace(v.Value) ? CleanNick(v.Value) : NumberOf(p);
+        public static string CleanNick(string s)
+        {
+            s = (s ?? "").Replace("\n", " ").Replace("\r", " ").Replace(",", " ").Trim();
+            return s.Length > NickMax ? s.Substring(0, NickMax) : s;
+        }
+        /// <summary>내 닉네임을 정함: 이 컴퓨터에 저장하고, 방에 있으면 모두에게 알림.</summary>
+        public async Task SetNick(string nick)
+        {
+            nick = CleanNick(nick);
+            PlayerPrefs.SetString(PrefNick, nick); PlayerPrefs.Save();
+            if (Current == null) return;
+            Current.CurrentPlayer.SetProperty(KeyNick, new PlayerProperty(nick, VisibilityPropertyOptions.Member));
+            await Current.SaveCurrentPlayerDataAsync();
+        }
         public static bool IsReady(IReadOnlyPlayer p) => p.Properties.TryGetValue(KeyReady, out var v) && v.Value == "1";
         public bool IsHostPlayer(IReadOnlyPlayer p) => Current != null && p.Id == Current.Host;
         public bool AllReady => Current != null && Current.Players.All(IsReady);
@@ -358,6 +381,7 @@ namespace DeadFlock.Net
             [KeyNumber] = new PlayerProperty(RandomNumber(), VisibilityPropertyOptions.Member),
             [KeyReady] = new PlayerProperty("0", VisibilityPropertyOptions.Member),
             [KeyBird] = new PlayerProperty("", VisibilityPropertyOptions.Member),
+            [KeyNick] = new PlayerProperty(SavedNick, VisibilityPropertyOptions.Member),
         };
 
         static string RandomNumber() => "A-" + UnityEngine.Random.Range(1, 1000).ToString("000");
