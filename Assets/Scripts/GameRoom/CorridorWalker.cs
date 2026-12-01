@@ -21,6 +21,7 @@ namespace DeadFlock.GameRoom
         public float endZ = 12f;
 
         const float HipSwing = 17f;      // 다리 앞뒤 흔들림 (도)
+        const float LegInward = 6f;      // 12/1: 서 있는 자세가 다리를 ㅅ자로 벌리고 있어서(발 사이 35cm) 허벅지를 안쪽으로 모아 발이 몸 아래로 오게 (약 20cm)
         const float KneeBend = 38f;      // 다리를 앞으로 옮길 때 무릎 굽힘 (도)
         const float StepPerMeter = 5.6f; // 걸음 주기 (라디안/미터) — 보폭 약 0.56m
 
@@ -80,6 +81,9 @@ namespace DeadFlock.GameRoom
             {
                 // 왼다리 각도 = -swing (음수 = 앞). 앞으로 넘어오는 동안(c > 0) 왼무릎이 굽고, 오른쪽은 반대.
                 Turn(legL, bL, -swing); Turn(legR, bR, swing);
+                // 다리 모으기: 왼다리는 오른쪽으로, 오른다리는 왼쪽으로 (몸 앞뒤 축 기준)
+                if (legL) legL.rotation = Quaternion.AngleAxis(LegInward, transform.forward) * legL.rotation;
+                if (legR) legR.rotation = Quaternion.AngleAxis(-LegInward, transform.forward) * legR.rotation;
                 Turn(kneeL, bKL, Mathf.Max(0f, c) * KneeBend * w);
                 Turn(kneeR, bKR, Mathf.Max(0f, -c) * KneeBend * w);
                 Turn(armL, bAL, swing * 0.7f); Turn(armR, bAR, -swing * 0.7f);
