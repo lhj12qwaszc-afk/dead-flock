@@ -346,6 +346,13 @@ namespace DeadFlock.Lobby
         }
 
         // 머리 위 벽 이름표 (한 줄): '1번 · A-237' + 상태(방장 / 준비 완료 / 대기 중), 빈 자리는 아무것도 안 씀
+        // 벽 이름표: 밝은 벽 위에서도 잘 읽히게 모두 같은 진한 먹색 + 굵게 + 조금 크게 (12/1, 예전엔 상태마다 연한 색이라 안 보였음)
+        static readonly Color FootInk = new Color(0.07f, 0.06f, 0.05f);
+        static void StyleFoot(TextMesh t)
+        {
+            t.color = FootInk; t.fontStyle = FontStyle.Bold; t.characterSize = 0.0135f;
+        }
+
         void ShowFootLabels(IReadOnlyList<Unity.Services.Multiplayer.IReadOnlyPlayer> players, int count)
         {
             if (footLabels == null) return;
@@ -355,15 +362,15 @@ namespace DeadFlock.Lobby
                 if (players == null)
                 {
                     t.text = i == 0 ? $"{i + 1}번 · 나\n{(localReady ? "준비 완료" : "대기 중")}" : "";
-                    t.color = i == 0 && localReady ? new Color(0.55f, 0.9f, 0.55f) : Cream;
+                    StyleFoot(t);
                     continue;
                 }
-                if (i >= players.Count) { t.text = ""; t.color = Faded; continue; }
+                if (i >= players.Count) { t.text = ""; continue; }
                 var p = players[i];
                 bool isHost = room.IsHostPlayer(p), ready = RoomService.IsReady(p), me = p.Id == room.MyId;
                 string state = isHost ? "방장" : ready ? "준비 완료" : "대기 중";
                 t.text = $"{i + 1}번 · {RoomService.NameOf(p)}{(me ? " (나)" : "")}\n{state}";
-                t.color = isHost ? new Color(0.95f, 0.75f, 0.35f) : ready ? new Color(0.55f, 0.9f, 0.55f) : Cream;
+                StyleFoot(t);
             }
         }
 

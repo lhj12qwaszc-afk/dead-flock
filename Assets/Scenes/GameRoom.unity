@@ -4594,7 +4594,7 @@ MonoBehaviour:
   seatRadius: 1.05
   eyeHeight: 1.3
   sfxGroup: {fileID: 6781131843226110795, guid: 52df6bc0b302349499a9b418fdb4da89, type: 2}
-  lookYaw: 55
+  lookYaw: 90
   lookPitchUp: 20
   lookPitchDown: 40
   lookSpeed: 0.08

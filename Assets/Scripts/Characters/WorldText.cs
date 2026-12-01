@@ -52,8 +52,10 @@ namespace DeadFlock.Characters
             float b = wt ? (wt.baseSize > 0 ? wt.baseSize : (wt.baseSize = label.characterSize)) : label.characterSize;
             float units = 0f;
             foreach (var c in text ?? "") units += c < 128 ? 1f : 1.7f;
-            label.characterSize = b * Mathf.Min(1f, 5.2f / Mathf.Max(1f, units));
+            // 12/1: 맞은편에서도 읽히게 전체적으로 키움 (짧은 이름은 원래의 1.3배까지, 긴 이름도 이름표 폭 안에서 최대한 크게)
+            label.characterSize = b * Mathf.Min(1.3f, 7f / Mathf.Max(1f, units));
             label.text = text;
+            label.color = new Color(0.88f, 0.87f, 0.82f, label.color.a);   // 어두운 천 위에서 더 또렷하게 (예전 0.58 회색)
         }
 
         void OnDestroy()

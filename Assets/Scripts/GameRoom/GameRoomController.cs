@@ -28,7 +28,7 @@ namespace DeadFlock.GameRoom
         [SerializeField] AudioMixerGroup sfxGroup;
 
         [Header("1인칭 둘러보기")]
-        [SerializeField] float lookYaw = 55f;
+        [SerializeField] float lookYaw = 90f;   // 12/1: 좌우 합쳐 180도
         [SerializeField] float lookPitchUp = 20f;
         [SerializeField] float lookPitchDown = 40f;
         [SerializeField] float lookSpeed = 0.08f;
@@ -243,9 +243,9 @@ namespace DeadFlock.GameRoom
         void SendLookIfChanged()
         {
             if (!onlineLook || !Seated || GhostCam) return;
-            if (Mathf.Abs(yaw - sentYaw) < 0.8f && Mathf.Abs(pitch - sentPitch) < 0.8f) return;
+            if (Mathf.Abs(yaw - sentYaw) < 0.5f && Mathf.Abs(pitch - sentPitch) < 0.5f) return;
             if (Time.unscaledTime < nextLookSend) return;
-            nextLookSend = Time.unscaledTime + 0.1f;   // 1초에 최대 10번
+            nextLookSend = Time.unscaledTime + 0.05f;   // 1초에 최대 20번 (12/1: 상대 화면에서 느리다는 피드백)
             sentYaw = yaw; sentPitch = pitch;
             GameNet.Instance.SendLook(order[MySeat], yaw, pitch);
         }
